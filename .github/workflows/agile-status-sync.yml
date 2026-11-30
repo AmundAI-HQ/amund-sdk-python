@@ -1,0 +1,120 @@
+# Moves amund-agile issues on the "Amund" project when a PR that references them
+# opens or merges. Canonical copy: MorseAI-HQ/amund-agile templates/agile-status-sync.yml
+# (install or update with amund-agile/scripts/install_status_sync.sh; do not edit per repo).
+#
+#   PR opened, reopened or ready  -> Status "In Progress" (only from Triage/Backlog/Todo/empty)
+#   PR merged to the default branch -> Status "In Review" (never moves an item out of Done)
+#                                      + a comment on the issue, and the issue is reopened
+#                                      if a stray "Closes" shut it before live QA.
+# Done stays manual: it is set after live QA on dev.
+#
+# A PR references an issue with "Refs amund-agile#N" (title or body) or a branch named
+# agile-N-... . PRs with no reference skip the job, so it costs no runner minutes.
+# Needs the org secret AGILE_SYNC_TOKEN (fine-grained PAT: amund-agile Issues read/write,
+# org Projects read/write). Without it, or on fork PRs, the job does nothing.
+name: agile status sync
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, closed]
+
+permissions: {}
+
+concurrency:
+  group: agile-status-sync-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: >-
+      contains(github.event.pull_request.title, 'amund-agile#') ||
+      contains(github.event.pull_request.body, 'amund-agile#') ||
+      startsWith(github.event.pull_request.head.ref, 'agile-') ||
+      contains(github.event.pull_request.head.ref, '/agile-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Update linked amund-agile issues
+        env:
+          GH_TOKEN: ${{ secrets.AGILE_SYNC_TOKEN }}
+          ACTION: ${{ github.event.action }}
+          MERGED: ${{ github.event.pull_request.merged }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then echo "AGILE_SYNC_TOKEN not available; skipping."; exit 0; fi
+          OWNER=MorseAI-HQ; REPO=amund-agile; PROJECT=1
+
+          if [ "$ACTION" = closed ]; then
+            if [ "$MERGED" != true ] || [ "$BASE" != "$DEFAULT_BRANCH" ]; then
+              echo "Closed without merging to $DEFAULT_BRANCH; nothing to do."; exit 0
+            fi
+            TARGET="In Review"
+          else
+            TARGET="In Progress"
+          fi
+
+          # Issue numbers: "amund-agile#N" in title/body (any owner prefix), and agile-N in the branch.
+          NUMS=$( { printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | grep -oE 'amund-agile#[0-9]+' | grep -oE '[0-9]+$' || true
+                    printf '%s\n' "$HEAD_REF" | grep -oE '(^|/)agile-[0-9]+' | grep -oE '[0-9]+$' || true; } | sort -un)
+          [ -z "$NUMS" ] && { echo "No amund-agile reference found."; exit 0; }
+
+          META=$(gh api graphql -f query='query($o:String!,$n:Int!){organization(login:$o){projectV2(number:$n){id
+            field(name:"Status"){... on ProjectV2SingleSelectField{id options{id name}}}}}}' -f o=$OWNER -F n=$PROJECT)
+          PID=$(jq -r '.data.organization.projectV2.id' <<<"$META")
+          FID=$(jq -r '.data.organization.projectV2.field.id' <<<"$META")
+          OPT=$(jq -r --arg t "$TARGET" '.data.organization.projectV2.field.options[]|select(.name==$t)|.id' <<<"$META")
+
+          for N in $NUMS; do
+            ISSUE=$(gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){id state
+              projectItems(first:20){nodes{id project{id} fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' \
+              -f o=$OWNER -f r=$REPO -F n="$N" 2>/dev/null || true)
+            IID=$(jq -r '.data.repository.issue.id // empty' <<<"$ISSUE" 2>/dev/null || true)
+            if [ -z "$IID" ]; then echo "amund-agile#$N: not an issue, skipped."; continue; fi
+            STATE=$(jq -r '.data.repository.issue.state' <<<"$ISSUE")
+            ITEM=$(jq -r --arg p "$PID" '.data.repository.issue.projectItems.nodes[]|select(.project.id==$p)|.id' <<<"$ISSUE")
+            CUR=$(jq -r --arg p "$PID" '.data.repository.issue.projectItems.nodes[]|select(.project.id==$p)|.fieldValueByName.name // ""' <<<"$ISSUE")
+            if [ -z "$ITEM" ]; then
+              ITEM=$(gh api graphql -f query='mutation($p:ID!,$c:ID!){addProjectV2ItemById(input:{projectId:$p,contentId:$c}){item{id}}}' \
+                -f p="$PID" -f c="$IID" --jq .data.addProjectV2ItemById.item.id)
+            fi
+
+            # Reopen first: the project's "Item reopened -> Backlog" workflow fires on reopen,
+            # so the status is set after it has run.
+            REOPENED=no
+            if [ "$TARGET" = "In Review" ] && [ "$CUR" != Done ] && [ "$STATE" = CLOSED ]; then
+              gh issue reopen "$N" -R "$OWNER/$REPO" >/dev/null; REOPENED=yes; sleep 10
+            fi
+
+            MOVE=no
+            case "$TARGET|$CUR" in
+              "In Progress|"|"In Progress|Triage"|"In Progress|Backlog"|"In Progress|Todo") MOVE=yes ;;
+              "In Review|Done") MOVE=no ;;
+              "In Review|"*) MOVE=yes ;;
+            esac
+            if [ "$MOVE" = yes ] && [ "$CUR" != "$TARGET" ]; then
+              for TRY in 1 2 3; do
+                gh api graphql -f query='mutation($p:ID!,$i:ID!,$f:ID!,$o:String!){updateProjectV2ItemFieldValue(input:{projectId:$p,itemId:$i,fieldId:$f,value:{singleSelectOptionId:$o}}){clientMutationId}}' \
+                  -f p="$PID" -f i="$ITEM" -f f="$FID" -f o="$OPT" >/dev/null
+                [ "$REOPENED" = yes ] || break
+                sleep 5
+                NOW=$(gh api graphql -f query='query($i:ID!){node(id:$i){... on ProjectV2Item{fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}' \
+                  -f i="$ITEM" --jq '.data.node.fieldValueByName.name // ""')
+                [ "$NOW" = "$TARGET" ] && break
+              done
+              echo "amund-agile#$N: ${CUR:-no status} -> $TARGET"
+            else
+              echo "amund-agile#$N: stays ${CUR:-no status}"
+            fi
+
+            if [ "$TARGET" = "In Review" ] && [ "$CUR" != Done ]; then
+              MSG="Merged to \`$DEFAULT_BRANCH\` in $PR_URL. Status is In Review until live QA on dev; set Done by hand after that."
+              [ "$REOPENED" = yes ] && MSG="$MSG Reopened: a closing keyword shut this before live QA (use \`Refs\`, not \`Closes\`)."
+              gh issue comment "$N" -R "$OWNER/$REPO" --body "$MSG" >/dev/null
+            fi
+          done
