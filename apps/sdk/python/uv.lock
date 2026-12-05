@@ -20,7 +20,7 @@ wheels = [
 
 [[package]]
 name = "amund"
-version = "0.9.1rc1"
+version = "0.9.1"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },
