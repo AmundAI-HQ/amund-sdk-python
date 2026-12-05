@@ -11,10 +11,16 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-12-05
+
+First stable release as `amund`. Span and resource attributes are now emitted under `amund.*` (see
+below); the server reads `amund.*` first and falls back to `morse.*`, so older SDKs keep working.
+Anything that reads the SDK's exported spans directly must switch to the new keys. The 0.9.1rc1
+release candidate carried the same changes.
+
 ### Changed
 
-- **Span and resource attributes are emitted under `amund.*` (unreleased, Harness² track-only, not
-  published).** Every OTLP attribute the SDK emitted as `morse.<suffix>` is now emitted as
+- **Span and resource attributes are emitted under `amund.*` (Harness² track).** Every OTLP attribute the SDK emitted as `morse.<suffix>` is now emitted as
   `amund.<suffix>` ONLY: no double emission. The server reads `amund.*` first and falls back to
   `morse.*`, so older SDK versions keep working. `amund.harness.*` is unchanged. The instrumentation
   scope name (`morse_ai`) and `morse_ai.framework` / `morse_ai.source` inputs are untouched. Export
@@ -50,7 +56,7 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ### Added
 
-- **Harness telemetry v1 (H2-C5; unreleased, Harness² track-only, not published).** Optional
+- **Harness telemetry v1 (H2-C5; Harness² track, released in 0.9.1).** Optional
   `harness_hash`, `harness_version`, `harness_channels_changed`, `harness_channels_incomplete`,
   `harness_parent_hash` and `harness_run_role` keyword arguments on `amund.init()` (default for every
   trace) and `amund.run()` (overrides per field). They are validated locally and never raise: an invalid
