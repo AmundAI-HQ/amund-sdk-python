@@ -1,5 +1,5 @@
 # Moves amund-agile issues on the "Amund" project when a PR that references them
-# opens or merges. Canonical copy: MorseAI-HQ/amund-agile templates/agile-status-sync.yml
+# opens or merges. Canonical copy: AmundAI-HQ/amund-agile templates/agile-status-sync.yml
 # (install or update with amund-agile/scripts/install_status_sync.sh; do not edit per repo).
 #
 #   PR opened, reopened or ready  -> Status "In Progress" (only from Triage/Backlog/Todo/empty)
@@ -48,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${GH_TOKEN:-}" ]; then echo "AGILE_SYNC_TOKEN not available; skipping."; exit 0; fi
-          OWNER=MorseAI-HQ; REPO=amund-agile; PROJECT=1
+          OWNER=AmundAI-HQ; REPO=amund-agile; PROJECT=1
 
           if [ "$ACTION" = closed ]; then
             if [ "$MERGED" != true ] || [ "$BASE" != "$DEFAULT_BRANCH" ]; then
