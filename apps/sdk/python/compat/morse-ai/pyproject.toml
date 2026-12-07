@@ -15,7 +15,7 @@ description = "Deprecated: renamed to 'amund'. Installs amund and keeps `import 
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11,<4.0"
-authors = [{ name = "Amund", email = "hello@amundai.com" }]
+authors = [{ name = "Amund", email = "contact@amundai.com" }]
 classifiers = [
     "Development Status :: 7 - Inactive",
     "Intended Audience :: Developers",
@@ -42,7 +42,7 @@ all = ["amund[all]==0.9.1"]
 [project.urls]
 Homepage = "https://amundai.com"
 Documentation = "https://docs.amundai.com"
-Repository = "https://github.com/MorseAI-HQ/amund-sdk-python"
+Repository = "https://github.com/AmundAI-HQ/amund-sdk-python"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/morse_ai"]
