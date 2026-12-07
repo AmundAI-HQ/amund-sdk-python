@@ -9,7 +9,7 @@ description = "Amund Python SDK: verdict-first performance intelligence for prod
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11,<4.0"
-authors = [{ name = "Amund", email = "hello@amundai.com" }]
+authors = [{ name = "Amund", email = "contact@amundai.com" }]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -74,8 +74,8 @@ dev = [
 [project.urls]
 Homepage = "https://amundai.com"
 Documentation = "https://docs.amundai.com"
-Repository = "https://github.com/MorseAI-HQ/amund-sdk-python"
-Changelog = "https://github.com/MorseAI-HQ/amund-sdk-python/blob/develop/apps/sdk/python/CHANGELOG.md"
+Repository = "https://github.com/AmundAI-HQ/amund-sdk-python"
+Changelog = "https://github.com/AmundAI-HQ/amund-sdk-python/blob/develop/apps/sdk/python/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/amund"]

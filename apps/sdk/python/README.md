@@ -343,8 +343,8 @@ are a lower-level, non-trace-shaped escape hatch of their own — prefer
 `record()`.
 
 Spans go to the Amund API at `https://api.amundai.com` by default. `https://api.morseai.dev`
-remains a supported alias for the same service. Set `MORSE_ENDPOINT` (or `init(endpoint=...)`)
-to send elsewhere.
+remains a supported alias for the same service. Set `AMUND_ENDPOINT` (or `init(endpoint=...)`)
+to send elsewhere; the legacy `MORSE_ENDPOINT` name is still read.
 
 ## PII Redaction
 
@@ -444,8 +444,8 @@ This README stays a quickstart.
 ## Naming
 
 The PyPI project and the import name are both `amund`. The npm package for
-the TypeScript SDK is `@morsehq-dev/sdk` — see that package's README for why
-it doesn't match this one's naming.
+the TypeScript SDK is `@amundai/sdk` (the old `@morsehq-dev/sdk` name still
+installs as a compatibility shim).
 
 ## Migrating from morse-ai
 
