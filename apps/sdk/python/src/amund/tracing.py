@@ -54,6 +54,7 @@ from amund._internal.attribution import (
     add_prompt_ref,
     add_record_key,
     clean_agent_version,
+    clean_process_id,
     clean_prompt_ref,
 )
 from amund._internal.errors import absorb_errors
@@ -124,6 +125,7 @@ class _TraceState:
     # the gap at build time); ``prompts`` are references to named prompts, each
     # optionally pinned to the span that was open when set_prompt() was called.
     record_keys: dict[str, str] = field(default_factory=dict)
+    process_id: str | None = None
     agent_version: str | None = None
     prompts: list[dict[str, Any]] = field(default_factory=list)
     # H2-C5: validated per-run harness-telemetry fields (already cleaned by
@@ -626,6 +628,8 @@ def _build_trace_dict(
     # ATTR-01/04: omitted when empty, so old servers and old traces see no change.
     if getattr(state, "record_keys", None):
         trace_fields["record_keys"] = dict(state.record_keys)
+    if getattr(state, "process_id", None):
+        trace_fields["process_id"] = state.process_id
     effective_agent_version = getattr(state, "agent_version", None) or _agent_version
     if effective_agent_version:
         trace_fields["agent_version"] = effective_agent_version
@@ -808,6 +812,22 @@ def link_record(key_type: str, key_value: str | int) -> None:
         logger.debug("amund: link_record() called with no open trace; ignored")
         return
     add_record_key(state.record_keys, key_type, key_value)
+
+
+@absorb_errors(fingerprint="amund.set_process_id")
+def set_process_id(process_id: str) -> None:
+    """Stamp a business process id (``amund.process_id``) onto the open trace.
+
+    Trimmed and truncated to 128 characters; invalid or empty values are
+    ignored. No-op (with a debug log) when no trace is open.
+    """
+    state = get_active_trace()
+    if state is None:
+        logger.debug("amund: set_process_id() called with no open trace; ignored")
+        return
+    cleaned = clean_process_id(process_id)
+    if cleaned is not None:
+        state.process_id = cleaned
 
 
 @absorb_errors(fingerprint="amund.set_prompt")
@@ -1003,6 +1023,7 @@ class TracedRun:
         user_id: str | None = None,
         user_metadata: dict[str, str] | None = None,
         record_keys: dict[str, str | int] | None = None,
+        process_id: str | None = None,
         agent_version: str | None = None,
         harness_hash: str | None = None,
         harness_version: str | None = None,
@@ -1022,6 +1043,7 @@ class TracedRun:
         self._user_id = user_id
         self._user_metadata = user_metadata
         self._record_keys = record_keys
+        self._process_id = process_id
         self._agent_version = agent_version
         # H2-C5: validated now (never raises); ``None`` when nothing was passed.
         harness_args = {
@@ -1096,6 +1118,7 @@ class TracedRun:
             if self._record_keys:
                 for key_type, key_value in dict(self._record_keys).items():
                     add_record_key(state.record_keys, key_type, key_value)
+            state.process_id = clean_process_id(self._process_id)
             state.agent_version = clean_agent_version(self._agent_version)
             state.harness = self._harness
         except Exception as exc:  # noqa: BLE001
@@ -1225,6 +1248,7 @@ def run(
     user_id: str | None = None,
     user_metadata: dict[str, str] | None = None,
     record_keys: dict[str, str | int] | None = None,
+    process_id: str | None = None,
     agent_version: str | None = None,
     harness_hash: str | None = None,
     harness_version: str | None = None,
@@ -1295,6 +1319,7 @@ def run(
         user_id=user_id,
         user_metadata=user_metadata,
         record_keys=record_keys,
+        process_id=process_id,
         agent_version=agent_version,
         harness_hash=harness_hash,
         harness_version=harness_version,

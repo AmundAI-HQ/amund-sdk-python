@@ -19,19 +19,31 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from urllib.parse import quote, unquote
 
 from opentelemetry.trace import get_current_span
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from amund._internal import env as _env
+from amund._internal.attribution import (
+    MAX_RECORD_KEYS,
+    clean_process_id,
+    clean_record_key,
+)
 from amund._internal.span_ids import otel_span_id_for
 from amund.spans import SpanType
-from amund.tracing import get_active_trace
+from amund.tracing import get_active_trace, link_record, set_process_id
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 logger = logging.getLogger("amund")
 
 W3C_TRACEPARENT_HEADER = "traceparent"
+W3C_BAGGAGE_HEADER = "baggage"
+BAGGAGE_PROCESS_ID_KEY = "amund.process_id"
+BAGGAGE_RECORD_KEY_PREFIX = "amund.record_key."
 W3C_VERSION = "00"
 W3C_FLAGS_SAMPLED = "01"
 W3C_FLAGS_NOT_SAMPLED = "00"
@@ -201,3 +213,199 @@ def get_current_traceparent() -> str | None:
     headers: dict = {}
     inject_traceparent(headers)
     return headers.get(W3C_TRACEPARENT_HEADER)
+
+
+# ---------------------------------------------------------------------------
+# Opt-in W3C Baggage propagation (privacy-safe: NEVER auto-attached)
+# ---------------------------------------------------------------------------
+
+
+def _get_header_ci(headers: Mapping[str, Any], name: str) -> str | None:
+    target = name.lower()
+    for k, v in headers.items():
+        if str(k).lower() == target:
+            if isinstance(v, str):
+                return v
+            if isinstance(v, (list, tuple)) and v and isinstance(v[0], str):
+                return v[0]
+            return None
+    return None
+
+
+def _set_header_ci(headers: dict[str, Any], name: str, value: str) -> None:
+    target = name.lower()
+    stale = [k for k in list(headers.keys()) if str(k).lower() == target and k != name]
+    for k in stale:
+        del headers[k]
+    headers[name] = value
+
+
+def _parse_baggage_members(raw: str) -> list[tuple[str, str]]:
+    members: list[tuple[str, str]] = []
+    for raw_member in raw.split(","):
+        trimmed = raw_member.strip()
+        if not trimmed:
+            continue
+        eq = trimmed.find("=")
+        if eq <= 0:
+            continue
+        key = trimmed[:eq].strip()
+        if not key:
+            continue
+        members.append((key, trimmed))
+    return members
+
+
+def inject_process_baggage(
+    headers: dict[str, Any],
+    *,
+    process_id: str | None = None,
+    record_keys: Mapping[str, str | int] | None = None,
+) -> dict[str, Any]:
+    """Explicitly inject Amund process context (``amund.process_id`` and
+    ``amund.record_key.<type>``) into a W3C ``baggage`` header.
+
+    **Privacy-safe opt-in only:** Amund NEVER auto-attaches ``baggage`` to
+    outbound HTTP/LLM/MCP/A2A requests because W3C ``baggage`` propagates to
+    downstream third-party vendors. Call this helper only on trusted internal
+    hops where propagating business record IDs is intentional.
+
+    When ``process_id`` or ``record_keys`` is omitted (``None``), falls back to
+    the active trace's ``process_id`` / ``record_keys``. Pass ``record_keys={}``
+    to explicitly suppress active record keys. Preserves unrelated ``baggage``
+    members already present in ``headers``. Mutates and returns ``headers``.
+    """
+    active = get_active_trace()
+
+    resolved_process_id = (
+        clean_process_id(process_id)
+        if process_id is not None
+        else (active.process_id if active is not None else None)
+    )
+
+    raw_items = (
+        list(record_keys.items())
+        if record_keys is not None
+        else (list(active.record_keys.items()) if active is not None else [])
+    )
+
+    clean_keys: dict[str, str] = {}
+    for k, v in raw_items:
+        cleaned = clean_record_key(k, v)
+        if cleaned is None:
+            continue
+        kt, kv = cleaned
+        if kt not in clean_keys and len(clean_keys) >= MAX_RECORD_KEYS:
+            continue
+        clean_keys[kt] = kv
+
+    if not resolved_process_id and not clean_keys:
+        return headers
+
+    updates: dict[str, str] = {}
+    if resolved_process_id:
+        updates[BAGGAGE_PROCESS_ID_KEY] = (
+            f"{BAGGAGE_PROCESS_ID_KEY}={quote(resolved_process_id, safe='')}"
+        )
+    for kt, kv in clean_keys.items():
+        bkey = f"{BAGGAGE_RECORD_KEY_PREFIX}{kt}"
+        updates[bkey] = f"{bkey}={quote(kv, safe='')}"
+
+    existing_raw = _get_header_ci(headers, W3C_BAGGAGE_HEADER)
+    existing_members = _parse_baggage_members(existing_raw) if existing_raw else []
+    out_members: list[str] = []
+    written: set[str] = set()
+
+    for key, raw_member in existing_members:
+        if key in updates:
+            if key not in written:
+                out_members.append(updates[key])
+                written.add(key)
+        else:
+            out_members.append(raw_member)
+
+    for key, encoded in updates.items():
+        if key not in written:
+            out_members.append(encoded)
+            written.add(key)
+
+    _set_header_ci(headers, W3C_BAGGAGE_HEADER, ",".join(out_members))
+    return headers
+
+
+def extract_process_baggage(
+    headers: Mapping[str, Any] | str | None,
+    *,
+    apply: bool = True,
+) -> dict[str, Any] | None:
+    """Extract Amund process context (``amund.process_id`` and
+    ``amund.record_key.<type>``) from an incoming W3C ``baggage`` header.
+
+    When called inside an active receiving agent run (and ``apply=True``),
+    automatically calls :func:`amund.link_record` for each extracted key and
+    stamps ``amund.process_id`` on the active run/span so OTLP ingest picks it
+    up natively without parsing HTTP ``baggage`` headers.
+
+    Returns ``{"process_id": str | None, "record_keys": dict[str, str]}`` or
+    ``None`` if no valid Amund baggage entries were found. Never raises.
+    """
+    if headers is None:
+        return None
+    raw = (
+        headers
+        if isinstance(headers, str)
+        else _get_header_ci(headers, W3C_BAGGAGE_HEADER)
+    )
+    if not raw:
+        return None
+
+    process_id: str | None = None
+    record_keys: dict[str, str] = {}
+
+    for raw_member in raw.split(","):
+        trimmed = raw_member.strip()
+        if not trimmed:
+            continue
+        eq = trimmed.find("=")
+        if eq <= 0:
+            continue
+        key = trimmed[:eq].strip()
+        rest = trimmed[eq + 1 :]
+        semi = rest.find(";")
+        raw_val = (rest[:semi] if semi >= 0 else rest).strip()
+        decoded = unquote(raw_val)
+
+        if key == BAGGAGE_PROCESS_ID_KEY:
+            cleaned_pid = clean_process_id(decoded)
+            if cleaned_pid is not None:
+                process_id = cleaned_pid
+        elif key.startswith(BAGGAGE_RECORD_KEY_PREFIX):
+            key_type = key[len(BAGGAGE_RECORD_KEY_PREFIX) :]
+            cleaned_pair = clean_record_key(key_type, decoded)
+            if cleaned_pair is not None:
+                kt, kv = cleaned_pair
+                if kt in record_keys or len(record_keys) < MAX_RECORD_KEYS:
+                    record_keys[kt] = kv
+
+    if process_id is None and not record_keys:
+        return None
+
+    if apply:
+        active = get_active_trace()
+        if active is not None:
+            for kt, kv in record_keys.items():
+                link_record(kt, kv)
+            if process_id is not None:
+                set_process_id(process_id)
+        try:
+            otel_span = get_current_span()
+            if otel_span is not None and otel_span.is_recording():
+                if process_id is not None:
+                    otel_span.set_attribute(BAGGAGE_PROCESS_ID_KEY, process_id)
+                if active is None:
+                    for kt, kv in record_keys.items():
+                        otel_span.set_attribute(f"{BAGGAGE_RECORD_KEY_PREFIX}{kt}", kv)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("amund: extract_process_baggage span stamp skipped: %s", exc)
+
+    return {"process_id": process_id, "record_keys": record_keys}
