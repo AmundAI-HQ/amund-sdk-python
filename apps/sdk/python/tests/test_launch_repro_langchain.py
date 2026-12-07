@@ -1,6 +1,6 @@
 """Launch-verification repro for MHQ-1412 item 1 (LCEL nesting lost on the wire).
 
-The docs LangChain snippet verbatim (``MorseCallbackHandler(agent_name=...)``
+The docs LangChain snippet verbatim (``AmundCallbackHandler(agent_name=...)``
 via ``with_config``) on ``prompt | llm | parser``, captured from the real OTel
 export path (in-memory exporter behind the redacting exporter). Before the fix
 ``ChatPromptTemplate``, the chat model and the parser were exported with the
@@ -22,7 +22,7 @@ from langchain_core.prompts import ChatPromptTemplate  # noqa: E402
 
 from amund import tracing  # noqa: E402
 from amund._internal.redaction import RedactionConfig  # noqa: E402
-from amund.adapters.langchain import MorseCallbackHandler  # noqa: E402
+from amund.adapters.langchain import AmundCallbackHandler  # noqa: E402
 from amund.otel_provider import get_engine  # noqa: E402
 
 
@@ -65,7 +65,7 @@ def engine():
 
 @pytest.mark.req("MHQ-1412")
 def test_mhq1412_docs_lcel_chain_keeps_nesting_on_the_wire(engine):
-    handler = MorseCallbackHandler(agent_name="my-agent")
+    handler = AmundCallbackHandler(agent_name="my-agent")
     prompt = ChatPromptTemplate.from_messages([("user", "Translate {text} to French")])
     chain = (prompt | _FakeChat() | StrOutputParser()).with_config(callbacks=[handler])
     assert chain.invoke({"text": "Hello"}) == "Bonjour"
@@ -117,7 +117,7 @@ def test_mhq1410_tool_calling_turn_output_is_not_blank():
         with tracing.run("lc-tools"):
             _ToolCallChat().invoke(
                 "weather?",
-                config={"callbacks": [MorseCallbackHandler(agent_name="lc-tools")]},
+                config={"callbacks": [AmundCallbackHandler(agent_name="lc-tools")]},
             )
     finally:
         tracing._active_trace.reset(token)

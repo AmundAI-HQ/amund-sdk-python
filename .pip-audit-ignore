@@ -6,7 +6,7 @@
 # Last re-verified: 2026-07-31 (Code, launch VAPT Gate 1, MHQ-801)
 #
 # Rating key:
-#   ACCEPT  -- not exploitable in Morse's context
+#   ACCEPT  -- not exploitable in Amund's context
 #   MONITOR -- unclear exploitability, track for future review
 #
 # Re-verification rule: an entry earns its place only while pip-audit still

@@ -86,7 +86,7 @@ class _TraceState:
     # the next LLM span's `context_segments`.
     retriever_runs: dict[str, str] = field(default_factory=dict)
     pending_retrieved_docs: list[dict[str, Any]] = field(default_factory=list)
-    # Per-trace override of the resource-level ``morse_ai.source`` tag.
+    # Per-trace override of the resource-level ``amund.source`` tag.
     # Wins over the process-level ``_source`` when set; used by Amund's
     # own API process where copilot and investigator share a Django process
     # but must tag traces with different emitter labels. ``None`` falls back
@@ -102,7 +102,7 @@ class _TraceState:
     # from the thread-local set by adapters, then re-read at emit time so
     # adapters that activate mid-trace still get their framework recorded.
     # ``None`` => no adapter ran during this trace; we omit the
-    # ``morse_ai.framework`` resource attribute entirely (absence is the
+    # ``amund.framework`` resource attribute entirely (absence is the
     # signal — never invent a default).
     framework: str | None = None
     # Multi-turn attribution. thread_id groups traces in the same conversation;
@@ -235,7 +235,7 @@ _redaction_config: RedactionConfig = DISABLED_CONFIG
 
 # Active resource-level source label (AMUND_INTERNAL_SOURCE / init kwarg).
 # When set, it's stamped onto every emitted trace under
-# ``resource["morse_ai.source"]`` so dashboards can discriminate dogfood
+# ``resource["amund.source"]`` so dashboards can discriminate dogfood
 # emitters. None on customer integrations — absence is the signal.
 _source: str | None = None
 
@@ -285,7 +285,7 @@ def _ensure_sdk_initialized() -> None:
         _ensure_initialized()
     except Exception as exc:  # noqa: BLE001
         logger.debug("amund: tracing auto-init swallowed error: %s", exc)
-        _report(exc, "morse_ai.tracing.auto_init")
+        _report(exc, "amund.tracing.auto_init")
 
 
 def _note_run_if_unsendable() -> None:
@@ -642,7 +642,7 @@ def _build_trace_dict(
             k: v
             for k, v in (
                 ("identity_source", getattr(state, "identity_source", None)),
-                ("morse_app", getattr(state, "app", None)),
+                ("amund_app", getattr(state, "app", None)),
             )
             if v
         }
@@ -685,9 +685,9 @@ def _build_trace_dict(
         # source labels without per-span duplication on the wire.
         resource: dict[str, Any] = {}
         if effective_source is not None:
-            resource["morse_ai.source"] = effective_source
+            resource["amund.source"] = effective_source
         if effective_framework is not None:
-            resource["morse_ai.framework"] = effective_framework
+            resource["amund.framework"] = effective_framework
         if _git_revision is not None:
             resource["git.revision"] = _git_revision
         if _service_version is not None:
@@ -728,7 +728,7 @@ def _send_trace(entry: dict[str, Any]) -> None:
             _transport.track({"traces": [entry]})
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: _send_trace swallowed error: %s", exc)
-            _report(exc, "morse_ai.tracing._send_trace")
+            _report(exc, "amund.tracing._send_trace")
 
 
 def _finish_trace(entry: dict[str, Any]) -> None:
@@ -749,7 +749,7 @@ def _finish_trace(entry: dict[str, Any]) -> None:
                 _transport.track({"traces": [entry]})
             except Exception as exc:  # noqa: BLE001
                 logger.debug("amund: _finish_trace legacy-path swallowed: %s", exc)
-                _report(exc, "morse_ai.tracing._finish_trace.legacy")
+                _report(exc, "amund.tracing._finish_trace.legacy")
         return
 
     try:
@@ -758,7 +758,7 @@ def _finish_trace(entry: dict[str, Any]) -> None:
         emit_trace_entry(entry)
     except Exception as exc:  # noqa: BLE001
         logger.debug("amund: _finish_trace OTel emission swallowed: %s", exc)
-        _report(exc, "morse_ai.tracing._finish_trace.otel")
+        _report(exc, "amund.tracing._finish_trace.otel")
 
 
 # ---------------------------------------------------------------------------
@@ -783,7 +783,7 @@ def set_outcome(success: bool, outcome: str | None = None) -> None:
     state.outcome = outcome
 
 
-@absorb_errors(fingerprint="morse_ai.link_record")
+@absorb_errors(fingerprint="amund.link_record")
 def link_record(key_type: str, key_value: str | int) -> None:
     """Link the open trace to a business record, e.g. a ticket or an order.
 
@@ -810,7 +810,7 @@ def link_record(key_type: str, key_value: str | int) -> None:
     add_record_key(state.record_keys, key_type, key_value)
 
 
-@absorb_errors(fingerprint="morse_ai.set_prompt")
+@absorb_errors(fingerprint="amund.set_prompt")
 def set_prompt(name: str, version: int | str | None = None) -> None:
     """Record which named prompt (and optionally which version) this trace used.
 
@@ -1100,7 +1100,7 @@ class TracedRun:
             state.harness = self._harness
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: run() attribution swallowed error: %s", exc)
-            _report(exc, "morse_ai.tracing.run.attribution")
+            _report(exc, "amund.tracing.run.attribution")
 
     def __enter__(self) -> "TracedRun":
         # Lazy auto-init — see _ensure_sdk_initialized() for rationale.
@@ -1124,7 +1124,7 @@ class TracedRun:
                     trace_id = result[0]
             except Exception as exc:  # noqa: BLE001
                 logger.debug("amund: failed to parse incoming traceparent: %s", exc)
-                _report(exc, "morse_ai.tracing.traceparent_parse")
+                _report(exc, "amund.tracing.traceparent_parse")
 
         if trace_id is None:
             trace_id = uuid.uuid4().hex
@@ -1149,7 +1149,7 @@ class TracedRun:
         self._state.user_id = self._user_id
         if self._user_metadata:
             self._state.user_metadata = coerce_dims(
-                self._user_metadata, "morse_ai.tracing.run.user_metadata"
+                self._user_metadata, "amund.tracing.run.user_metadata"
             )
         self._apply_attribution(self._state)
         self._token = _active_trace.set(self._state)
@@ -1213,7 +1213,7 @@ class TracedRun:
             _finish_trace(entry)
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: run().__exit__ swallowed error: %s", exc)
-            _report(exc, "morse_ai.tracing.run_exit")
+            _report(exc, "amund.tracing.run_exit")
         return False  # do not suppress exceptions
 
 
@@ -1242,7 +1242,7 @@ def run(
             service. When provided and valid, the trace will use the upstream trace_id
             so that all downstream spans appear in the same unified trace.
         source: Internal-use only. Per-trace override for the resource-level
-            ``morse_ai.source`` tag. Amund's own API process uses this
+            ``amund.source`` tag. Amund's own API process uses this
             so co-resident emitters (copilot + investigator) tag traces with
             the right label even though they share an SDK init. Customer
             code should leave this unset. Accepted values:
@@ -1310,7 +1310,7 @@ def run(
 # that was untrue, which is how a raising `__str__` reached host code. The
 # per-key guard in `coerce_dims` runs INSIDE this, so a bad dimension still
 # only costs that dimension; this outer net is for everything else.
-@absorb_errors(fingerprint="morse_ai.set_context")
+@absorb_errors(fingerprint="amund.set_context")
 def set_context(**dims: str) -> None:
     """Attach cost-attribution dimensions to the active trace.
 
@@ -1327,7 +1327,7 @@ def set_context(**dims: str) -> None:
         return
     if state.user_metadata is None:
         state.user_metadata = {}
-    state.user_metadata.update(coerce_dims(dims, "morse_ai.tracing.set_context"))
+    state.user_metadata.update(coerce_dims(dims, "amund.tracing.set_context"))
 
 
 def adopt_thread_id(value: Any) -> None:
@@ -1350,7 +1350,7 @@ def adopt_thread_id(value: Any) -> None:
         state.thread_id = str(value)
     except Exception as exc:  # noqa: BLE001
         logger.debug("amund: adopt_thread_id swallowed error: %s", exc)
-        _report(exc, "morse_ai.tracing.adopt_thread_id")
+        _report(exc, "amund.tracing.adopt_thread_id")
 
 
 # ---------------------------------------------------------------------------
@@ -1536,7 +1536,7 @@ class TracedSpan:
             self._state.completed_spans.append(self._span)
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: span().__exit__ swallowed error: %s", exc)
-            _report(exc, "morse_ai.tracing.span_exit")
+            _report(exc, "amund.tracing.span_exit")
         return False  # do not suppress exceptions
 
 

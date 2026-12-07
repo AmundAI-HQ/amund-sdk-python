@@ -38,7 +38,7 @@ from langgraph.graph import END, START, StateGraph  # noqa: E402
 
 from amund import tracing  # noqa: E402
 from amund.adapters import langgraph as lga  # noqa: E402
-from amund.adapters.langchain import MorseCallbackHandler  # noqa: E402
+from amund.adapters.langchain import AmundCallbackHandler  # noqa: E402
 from amund.adapters.langgraph import LangGraphCallbackHandler  # noqa: E402
 
 
@@ -174,7 +174,7 @@ def test_explicit_langgraph_handler_plus_auto_install_records_one_llm_span(runne
 @pytest.mark.parametrize("runner", ["sync", "async"])
 def test_explicit_base_handler_plus_auto_install_records_one_llm_span(runner):
     lga.install(agent_name="t")
-    cfg = {"callbacks": [MorseCallbackHandler(agent_name="t")]}
+    cfg = {"callbacks": [AmundCallbackHandler(agent_name="t")]}
     if runner == "sync":
         _build(False).invoke({"x": ""}, config=cfg)
     else:

@@ -196,7 +196,7 @@ class _Client:
 
     @property
     def source(self) -> str | None:
-        """Resource-level ``morse_ai.source`` (None on customer integrations)."""
+        """Resource-level ``amund.source`` (None on customer integrations)."""
         return self._source
 
     @property
@@ -341,7 +341,7 @@ class _Client:
                 {
                     "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
                     "severity": (level or "INFO").upper(),
-                    "service_name": service_name or "morse_ai.sdk",
+                    "service_name": service_name or "amund-sdk-python",
                     "body": str(message),
                     "attributes": attributes or {},
                     "trace_id": trace_id,
@@ -392,4 +392,4 @@ class _Client:
 
 # Backwards-compatible alias for any in-flight references during the V1→V2
 # transition. Removed in a follow-up cleanup commit before Wave 2 begins.
-MorseClient = _Client
+AmundClient = _Client

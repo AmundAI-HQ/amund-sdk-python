@@ -36,7 +36,7 @@ def absorb_errors(
         fingerprint: Stable identifier for grouping. Used for server-side
             grouping and the rate limiter (max 100 events per fingerprint
             per minute). Recommended naming pattern:
-            "morse_ai.<module>.<function>".
+            "amund.<module>.<function>".
         extra: Optional metadata to attach. Scrubbed by the reporter
             against an allow-list before sending.
 

@@ -12,7 +12,7 @@ import uuid
 import pytest
 
 from amund import tracing
-from amund.adapters.langchain import MorseCallbackHandler
+from amund.adapters.langchain import AmundCallbackHandler
 
 # ---------------------------------------------------------------------------
 # Mock helpers
@@ -49,7 +49,7 @@ def _tool_serialized(name: str = "my_tool") -> dict:
 @pytest.mark.usefixtures("legacy_identity")  # pins the pre-v2 chain-is-agent shape
 def test_chain_start_end_creates_agent_span():
     """Handler creates an agent-typed span for chain start/end."""
-    handler = MorseCallbackHandler("test-agent")
+    handler = AmundCallbackHandler("test-agent")
     run_id = uuid.uuid4()
 
     with tracing.run("test-agent"):
@@ -75,7 +75,7 @@ def test_chain_start_end_creates_agent_span():
 @pytest.mark.req("SDK-09")
 def test_llm_span_captures_tokens():
     """Handler creates an llm span with model name and token usage."""
-    handler = MorseCallbackHandler("test-agent")
+    handler = AmundCallbackHandler("test-agent")
     run_id = uuid.uuid4()
     llm_result = MockLLMResult(
         text="The answer is 42",
@@ -125,7 +125,7 @@ def test_handler_restores_parent_trace_after_contextvar_loss():
     )
 
     with tracing.run("parent-agent"):
-        handler = MorseCallbackHandler("handler-agent")
+        handler = AmundCallbackHandler("handler-agent")
         token = tracing._active_trace.set(None)
         try:
             handler.on_llm_start(
@@ -154,7 +154,7 @@ def test_handler_restores_parent_trace_after_contextvar_loss():
 def test_handler_reuse_after_parent_trace_close_starts_new_trace():
     """A stale captured parent state is not reused after its span stack closes."""
     with tracing.run("parent-agent"):
-        handler = MorseCallbackHandler("handler-agent")
+        handler = AmundCallbackHandler("handler-agent")
 
     tracing._last_trace = None
     run_id = uuid.uuid4()
@@ -178,7 +178,7 @@ def test_handler_reuse_after_parent_trace_close_starts_new_trace():
 @pytest.mark.req("SDK-09")
 def test_tool_span_captures_io():
     """Handler creates a tool span with input and output data."""
-    handler = MorseCallbackHandler("test-agent")
+    handler = AmundCallbackHandler("test-agent")
     run_id = uuid.uuid4()
 
     with tracing.run("test-agent"):
@@ -199,7 +199,7 @@ def test_tool_span_captures_io():
 @pytest.mark.usefixtures("legacy_identity")  # pins the pre-v2 chain-is-agent shape
 def test_error_sets_failed_status():
     """on_chain_error closes span with failed status and error_message."""
-    handler = MorseCallbackHandler("test-agent")
+    handler = AmundCallbackHandler("test-agent")
     run_id = uuid.uuid4()
     error = ValueError("chain blew up")
 
@@ -219,7 +219,7 @@ def test_error_sets_failed_status():
 @pytest.mark.req("SDK-09")
 def test_tool_error_sets_failed_status():
     """on_tool_error closes span with failed status."""
-    handler = MorseCallbackHandler("test-agent")
+    handler = AmundCallbackHandler("test-agent")
     run_id = uuid.uuid4()
     error = RuntimeError("tool crashed")
 
@@ -238,7 +238,7 @@ def test_tool_error_sets_failed_status():
 @pytest.mark.req("SDK-09")
 def test_llm_error_sets_failed_status():
     """on_llm_error closes span with failed status."""
-    handler = MorseCallbackHandler("test-agent")
+    handler = AmundCallbackHandler("test-agent")
     run_id = uuid.uuid4()
     error = ConnectionError("LLM unavailable")
 
@@ -260,7 +260,7 @@ def test_auto_trace_creation():
     # Reset last trace so we can tell this one is new
     tracing._last_trace = None
 
-    handler = MorseCallbackHandler("auto-agent")
+    handler = AmundCallbackHandler("auto-agent")
     run_id = uuid.uuid4()
 
     # No enclosing run() — handler must auto-create
@@ -279,7 +279,7 @@ def test_auto_trace_creation():
 @pytest.mark.req("SDK-09")
 def test_nested_spans_have_correct_parent():
     """chain_start → llm_start → llm_end → tool_start → tool_end → chain_end produces correct hierarchy."""
-    handler = MorseCallbackHandler("test-agent")
+    handler = AmundCallbackHandler("test-agent")
     chain_run_id = uuid.uuid4()
     llm_run_id = uuid.uuid4()
     tool_run_id = uuid.uuid4()
@@ -319,9 +319,9 @@ def test_nested_spans_have_correct_parent():
 
 @pytest.mark.req("SDK-09")
 def test_graceful_fallback_when_no_langchain():
-    """MorseCallbackHandler can be imported and instantiated without langchain."""
+    """AmundCallbackHandler can be imported and instantiated without langchain."""
     # If we got here without ImportError, the import succeeded
-    h = MorseCallbackHandler("fallback-test")
+    h = AmundCallbackHandler("fallback-test")
     assert h is not None
     assert h.agent_name == "fallback-test"
 
@@ -338,7 +338,7 @@ def test_callbacks_tolerate_none_serialized():
     ``on_chain_start`` because the previous code did ``serialized.get(...)``
     unconditionally.
     """
-    handler = MorseCallbackHandler("none-serialized-test")
+    handler = AmundCallbackHandler("none-serialized-test")
     run_id_chain = uuid.uuid4()
     run_id_llm = uuid.uuid4()
     run_id_tool = uuid.uuid4()
@@ -404,7 +404,7 @@ def test_on_llm_end_extracts_anthropic_usage_and_cost():
     tokens/cost null because the previous code only read OpenAI's
     ``llm_output.token_usage`` shape.
     """
-    handler = MorseCallbackHandler("anthropic-usage-test")
+    handler = AmundCallbackHandler("anthropic-usage-test")
     run_id = uuid.uuid4()
     result = _anthropic_lc_v3_result(model="claude-sonnet-4-5-20250929")
 
@@ -426,7 +426,7 @@ def test_on_llm_end_extracts_anthropic_usage_and_cost():
 
 def test_on_llm_end_records_provider_response_id():
     """MHQ-1880: response_metadata["id"] is the gateway merge key."""
-    handler = MorseCallbackHandler("response-id-test")
+    handler = AmundCallbackHandler("response-id-test")
     run_id = uuid.uuid4()
     result = _anthropic_lc_v3_result(response_id="msg_01abc")
 
@@ -440,7 +440,7 @@ def test_on_llm_end_records_provider_response_id():
 
 
 def test_on_llm_end_without_response_id_adds_none():
-    handler = MorseCallbackHandler("no-response-id-test")
+    handler = AmundCallbackHandler("no-response-id-test")
     run_id = uuid.uuid4()
 
     with tracing.run("no-response-id-test"):
@@ -455,7 +455,7 @@ def test_on_llm_end_without_response_id_adds_none():
 @pytest.mark.req("SDK-09")
 def test_on_llm_end_extracts_anthropic_legacy_usage():
     """Older Anthropic LangChain integration: usage in llm_output['usage']."""
-    handler = MorseCallbackHandler("anthropic-legacy-test")
+    handler = AmundCallbackHandler("anthropic-legacy-test")
     run_id = uuid.uuid4()
     result = MockLLMResult(
         text="hi", tokens={"usage": {"input_tokens": 10, "output_tokens": 20}}
@@ -475,7 +475,7 @@ def test_on_llm_end_extracts_anthropic_legacy_usage():
 @pytest.mark.req("SDK-09")
 def test_on_llm_end_extracts_response_metadata_token_usage_and_chat_content():
     """Some ChatOpenAI-compatible integrations put usage under response_metadata."""
-    handler = MorseCallbackHandler("openai-response-metadata-test")
+    handler = AmundCallbackHandler("openai-response-metadata-test")
     run_id = uuid.uuid4()
 
     class _Msg:
@@ -514,7 +514,7 @@ def test_on_llm_end_extracts_response_metadata_token_usage_and_chat_content():
 @pytest.mark.req("SDK-09")
 def test_on_llm_end_still_handles_openai_legacy_shape():
     """Backwards compatibility: OpenAI ``llm_output['token_usage']`` path still works."""
-    handler = MorseCallbackHandler("openai-legacy-test")
+    handler = AmundCallbackHandler("openai-legacy-test")
     run_id = uuid.uuid4()
     result = MockLLMResult(
         text="hi",
@@ -545,7 +545,7 @@ def test_langgraph_thread_id_from_run_metadata_lands_on_the_trace():
     ``configurable.thread_id`` reaches a callback handler only via the run
     metadata, so this is the one signal available before the trace is emitted.
     """
-    handler = MorseCallbackHandler("chat-agent")
+    handler = AmundCallbackHandler("chat-agent")
     run_id = uuid.uuid4()
 
     handler.on_chain_start(
@@ -572,7 +572,7 @@ def test_lcel_prompt_llm_parser_nests_under_the_enclosing_chain():
     from langchain_core.output_parsers import StrOutputParser
     from langchain_core.prompts import ChatPromptTemplate
 
-    handler = MorseCallbackHandler("lcel")
+    handler = AmundCallbackHandler("lcel")
     chain = (
         ChatPromptTemplate.from_template("Summarize {t}")
         | FakeListChatModel(responses=["ok"])
@@ -604,7 +604,7 @@ def test_retriever_chain_nests_retriever_under_the_chain():
         def _get_relevant_documents(self, query, *, run_manager=None):
             return [Document(page_content="doc", metadata={"source": "s"})]
 
-    handler = MorseCallbackHandler("rag")
+    handler = AmundCallbackHandler("rag")
     chain = (
         {"ctx": _Retriever(), "q": RunnableLambda(lambda q: q)}
         | RunnableLambda(lambda d: f"{d['q']}:{len(d['ctx'])}")
@@ -623,20 +623,20 @@ def test_retriever_chain_nests_retriever_under_the_chain():
 def test_framework_is_set_by_llm_callbacks_without_any_chain():
     from amund._internal.active_framework import get_active_framework
 
-    handler = MorseCallbackHandler("llm-only")
+    handler = AmundCallbackHandler("llm-only")
     run_id = uuid.uuid4()
     handler.on_llm_start({"id": ["FakeLLM"]}, ["q"], run_id=run_id)
     handler.on_llm_end(MockLLMResult("a"), run_id=run_id)
 
-    assert tracing._get_last_trace()["resource"]["morse_ai.framework"] == "langchain"
+    assert tracing._get_last_trace()["resource"]["amund.framework"] == "langchain"
     assert get_active_framework() is None  # released: no leak into later traces
 
 
 @pytest.mark.req("MHQ-1412")
 def test_framework_is_set_by_tool_callbacks_without_any_chain():
-    handler = MorseCallbackHandler("tool-only")
+    handler = AmundCallbackHandler("tool-only")
     run_id = uuid.uuid4()
     handler.on_tool_start(_tool_serialized(), "in", run_id=run_id)
     handler.on_tool_end("out", run_id=run_id)
 
-    assert tracing._get_last_trace()["resource"]["morse_ai.framework"] == "langchain"
+    assert tracing._get_last_trace()["resource"]["amund.framework"] == "langchain"

@@ -6,7 +6,7 @@ type-checks the connection) rejected it with "Invalid connection type", so
 checkpoints silently stopped persisting once DB capture was on (default-on
 since 0.7.0). psycopg 3 is now traced through its own ``cursor_factory``.
 
-The live tests need a Postgres: set ``MORSE_TEST_PG_DSN`` (e.g. the local
+The live tests need a Postgres: set ``AMUND_TEST_PG_DSN`` (e.g. the local
 docker-compose database). They skip otherwise.
 """
 
@@ -21,8 +21,8 @@ psycopg = pytest.importorskip("psycopg")
 
 from amund import infra_capture, tracing  # noqa: E402
 
-_DSN = os.environ.get("MORSE_TEST_PG_DSN")
-live = pytest.mark.skipif(not _DSN, reason="MORSE_TEST_PG_DSN not set")
+_DSN = os.environ.get("AMUND_TEST_PG_DSN")
+live = pytest.mark.skipif(not _DSN, reason="AMUND_TEST_PG_DSN not set")
 
 
 @pytest.fixture

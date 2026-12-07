@@ -15,12 +15,12 @@ If `../morse-bizops/GEMINI.md` was not auto-inlined (for example, in a standalon
 
 ## 2. Repo Scope & Local Authoritative Docs (`morse-sdk-python`)
 
-- **Role:** Python SDK (`amund` on PyPI, import `amund`; `morse-ai` kept as a compatibility shim in `apps/sdk/python/compat/morse-ai`) and framework adapters (Anthropic, OpenAI, OpenAI Agents, LangGraph, LangChain).
+- **Role:** Python SDK (`amund` on PyPI, import `amund`) and framework adapters (Anthropic, OpenAI, OpenAI Agents, LangGraph, LangChain).
 - **Read locally:**
 - `README.md`
 - `apps/sdk/python/README.md`
 
-Discuss approach options with the founder before changing the public SDK contract. The default API host is `api.amundai.com`; `api.morseai.dev` stays a supported alias for the same service. `api.morsehq.dev` is no longer a production host (founder decision 2026-11-24).
+Discuss approach options with the founder before changing the public SDK contract. The default and only built-in API host is `api.amundai.com` (0.10.0).
 
 ## 3. Shared Agent Ledger (MANDATORY — Every Session, Every Machine)
 

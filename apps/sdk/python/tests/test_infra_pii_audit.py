@@ -40,10 +40,10 @@ CANARIES = [EMAIL, CARD, TOKEN, BEARER, COOKIE, BODY, ARG, "canarypass"]
 @pytest.fixture
 def engine(monkeypatch):
     for name in (
-        "MORSE_CAPTURE_INFRA",
-        "MORSE_CAPTURE_DB",
-        "MORSE_CAPTURE_HTTP",
-        "MORSE_CAPTURE_QUEUE",
+        "AMUND_CAPTURE_INFRA",
+        "AMUND_CAPTURE_DB",
+        "AMUND_CAPTURE_HTTP",
+        "AMUND_CAPTURE_QUEUE",
     ):
         monkeypatch.delenv(name, raising=False)
     eng = get_engine()

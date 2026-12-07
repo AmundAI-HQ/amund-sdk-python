@@ -4,7 +4,7 @@ Verifies:
 - amund.init() triggers install_adapters()
 - Anthropic adapter install/uninstall is idempotent
 - LangGraph wins over generic LangChain when both importable
-- MORSE_DISABLE_AUTO_DETECT=1 short-circuits the scan
+- AMUND_DISABLE_AUTO_DETECT=1 short-circuits the scan
 - Lazy import hook fires when target SDK imported AFTER amund.init()
 - Adapter install failures don't propagate (non-invasive)
 """
@@ -43,7 +43,7 @@ def test_init_calls_install_adapters() -> None:
 
 def test_env_auto_init_calls_install_adapters(monkeypatch: pytest.MonkeyPatch) -> None:
     """Env-based auto-init triggers install_adapters() too."""
-    monkeypatch.setenv("MORSE_API_KEY", "av_env_test")
+    monkeypatch.setenv("AMUND_API_KEY", "av_env_test")
     with patch("amund.auto_detect.install_adapters") as mock_install:
         # First public call triggers env-based auto-init
         amund.track(agent_id="a", run_data={})
@@ -53,8 +53,8 @@ def test_env_auto_init_calls_install_adapters(monkeypatch: pytest.MonkeyPatch) -
 def test_disable_auto_detect_short_circuits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """MORSE_DISABLE_AUTO_DETECT=1 makes install_adapters() a no-op."""
-    monkeypatch.setenv("MORSE_DISABLE_AUTO_DETECT", "1")
+    """AMUND_DISABLE_AUTO_DETECT=1 makes install_adapters() a no-op."""
+    monkeypatch.setenv("AMUND_DISABLE_AUTO_DETECT", "1")
     # No assertion on side effects — just confirm no-raise and no install.
     auto_detect.install_adapters()
     assert not anthropic_adapter.is_installed()

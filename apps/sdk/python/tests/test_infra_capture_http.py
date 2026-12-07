@@ -124,23 +124,22 @@ def test_add_excluded_host_helper():
     assert _host_excluded("foo.example.com") is True
 
 
-def test_morse_ai_endpoint_host_auto_excluded(monkeypatch):
+def test_amund_endpoint_host_auto_excluded(monkeypatch):
     """The SDK's own ingest endpoint host must be excluded so telemetry POSTs
     don't self-trace as http spans."""
     monkeypatch.setenv(
-        "MORSE_ENDPOINT", "https://ingest.morsehq.dev/api/v1/traces/batch"
+        "AMUND_ENDPOINT", "https://ingest.example.test/api/v1/traces/batch"
     )
     enable_http_capture()
-    assert _host_excluded("ingest.morsehq.dev") is True
+    assert _host_excluded("ingest.example.test") is True
 
 
-def test_prod_api_hosts_excluded_without_morse_endpoint(monkeypatch):
-    """The default host and the api.morseai.dev alias are both recognised as
-    Morse's own API, so its POSTs never self-trace even with no MORSE_ENDPOINT."""
-    monkeypatch.delenv("MORSE_ENDPOINT", raising=False)
+def test_prod_api_host_excluded_without_amund_endpoint(monkeypatch):
+    """The default host is recognised as Amund's own API, so its POSTs never
+    self-trace even with no AMUND_ENDPOINT."""
+    monkeypatch.delenv("AMUND_ENDPOINT", raising=False)
     enable_http_capture()
     assert _host_excluded("api.amundai.com") is True
-    assert _host_excluded("api.morseai.dev") is True
 
 
 @pytest.mark.anyio
@@ -242,7 +241,7 @@ def _requests_session():
 
 
 def test_httpx_span_records_method_path_and_timeout_without_query(monkeypatch):
-    monkeypatch.delenv("MORSE_CAPTURE_HTTP_URLS", raising=False)
+    monkeypatch.delenv("AMUND_CAPTURE_HTTP_URLS", raising=False)
     enable_http_capture()
     with run("agent-http-meta"):
         client = _mock_client()
@@ -261,7 +260,7 @@ def test_httpx_span_records_method_path_and_timeout_without_query(monkeypatch):
 
 
 def test_url_full_only_when_opted_in_and_query_stripped(monkeypatch):
-    monkeypatch.setenv("MORSE_CAPTURE_HTTP_URLS", "true")
+    monkeypatch.setenv("AMUND_CAPTURE_HTTP_URLS", "true")
     enable_http_capture()
     with run("agent-http-url"):
         client = _mock_client()
@@ -276,7 +275,7 @@ def test_url_full_only_when_opted_in_and_query_stripped(monkeypatch):
 
 
 def test_requests_tuple_timeout_records_read_timeout(monkeypatch):
-    monkeypatch.delenv("MORSE_CAPTURE_HTTP_URLS", raising=False)
+    monkeypatch.delenv("AMUND_CAPTURE_HTTP_URLS", raising=False)
     enable_http_capture()
     with run("agent-requests-meta"):
         session = _requests_session()
@@ -332,7 +331,7 @@ def test_never_records_headers_or_bodies():
 
 
 def test_path_capture_can_be_turned_off(monkeypatch):
-    monkeypatch.setenv("MORSE_CAPTURE_HTTP_PATHS", "false")
+    monkeypatch.setenv("AMUND_CAPTURE_HTTP_PATHS", "false")
     enable_http_capture()
     with run("agent-http-nopath"):
         client = _mock_client()

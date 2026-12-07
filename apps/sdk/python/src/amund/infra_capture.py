@@ -59,7 +59,7 @@ _KIND_TYPE = {"db": SpanType.DB, "http": SpanType.HTTP, "queue": SpanType.CUSTOM
 # True while a db span from this module is open, so a driver proxy nested
 # inside Django's execute_wrapper (or the reverse) records the query once.
 _in_db_span: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "morse_in_db_span", default=False
+    "amund_in_db_span", default=False
 )
 
 
@@ -379,7 +379,7 @@ def _traced_psycopg_cursor_class(base: type) -> type:
     ``Connection.execute`` builds its cursor from that factory too.
     """
 
-    class _MorseTracedCursor(base):  # type: ignore[valid-type, misc]
+    class _AmundTracedCursor(base):  # type: ignore[valid-type, misc]
         def execute(self, query: Any, *args: Any, **kwargs: Any) -> Any:
             if get_active_trace() is None:
                 return super().execute(query, *args, **kwargs)
@@ -392,17 +392,17 @@ def _traced_psycopg_cursor_class(base: type) -> type:
             with _db_span(query):
                 return super().executemany(query, *args, **kwargs)
 
-    _MorseTracedCursor.__name__ = base.__name__
-    _MorseTracedCursor.__qualname__ = base.__qualname__
-    _MorseTracedCursor._morse_traced = True  # type: ignore[attr-defined]
-    return _MorseTracedCursor
+    _AmundTracedCursor.__name__ = base.__name__
+    _AmundTracedCursor.__qualname__ = base.__qualname__
+    _AmundTracedCursor._amund_traced = True  # type: ignore[attr-defined]
+    return _AmundTracedCursor
 
 
 def _trace_psycopg_connection(conn: Any) -> Any:
     """Point a real psycopg 3 connection's cursor_factory at a traced subclass."""
     try:
         factory = getattr(conn, "cursor_factory", None)
-        if isinstance(factory, type) and not getattr(factory, "_morse_traced", False):
+        if isinstance(factory, type) and not getattr(factory, "_amund_traced", False):
             conn.cursor_factory = _traced_psycopg_cursor_class(factory)
     except Exception as exc:  # noqa: BLE001 — never break the customer's connect
         logger.debug("amund: psycopg cursor_factory wrap skipped: %s", exc)
@@ -518,9 +518,7 @@ def enable_django_db_capture() -> bool:
     def _on_connection_created(sender, connection, **kwargs):  # type: ignore[no-untyped-def]
         _attach_wrapper(connection)
 
-    connection_created.connect(
-        _on_connection_created, dispatch_uid="morse_ai_db_capture"
-    )
+    connection_created.connect(_on_connection_created, dispatch_uid="amund_db_capture")
     # Also attach to connections already open at install time. Settings may
     # not be configured yet (SDK init runs early); the signal covers that case.
     try:
@@ -541,7 +539,7 @@ def disable_django_db_capture() -> None:
         from django.db import connections
         from django.db.backends.signals import connection_created
 
-        connection_created.disconnect(dispatch_uid="morse_ai_db_capture")
+        connection_created.disconnect(dispatch_uid="amund_db_capture")
         for conn in connections.all():
             wrappers = getattr(conn, "execute_wrappers", None)
             if wrappers and _av_execute_wrapper in wrappers:
@@ -576,7 +574,7 @@ _DEFAULT_EXCLUDED_HOSTS = {
     "router.huggingface.co",
     "api-inference.huggingface.co",
     # The production API under every host that serves it (default + alias), so
-    # the SDK's own POSTs never self-trace even when MORSE_ENDPOINT is unset.
+    # the SDK's own POSTs never self-trace even when AMUND_ENDPOINT is unset.
     *PROD_API_HOSTS,
 }
 _excluded_hosts: set[str] = set(_DEFAULT_EXCLUDED_HOSTS)

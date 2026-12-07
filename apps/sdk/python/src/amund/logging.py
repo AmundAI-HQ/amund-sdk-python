@@ -27,14 +27,14 @@ Non-invasive guarantee:
 
 Public surface (re-exported from this module):
 
-    from amund.logging import MorseHandler, structlog_processor
+    from amund.logging import AmundHandler, structlog_processor
 
 Usage with stdlib ``logging``::
 
     import logging
-    from amund.logging import MorseHandler
+    from amund.logging import AmundHandler
 
-    logging.basicConfig(handlers=[MorseHandler()], level=logging.INFO)
+    logging.basicConfig(handlers=[AmundHandler()], level=logging.INFO)
 
 Usage with ``structlog``::
 
@@ -121,7 +121,7 @@ def _build_log_payload(
     return {
         "timestamp": timestamp or datetime.now(UTC).isoformat(),
         "severity": _normalize_severity(severity),
-        "service_name": service_name or "morse_ai.sdk",
+        "service_name": service_name or "amund-sdk-python",
         "body": body,
         "attributes": attributes or {},
         "trace_id": trace_id,
@@ -164,10 +164,10 @@ def _enqueue_log(payload: dict[str, Any]) -> None:
             logger.debug("amund: log enqueue swallowed error: %s", exc)
 
 
-class MorseHandler(stdlib_logging.Handler):
+class AmundHandler(stdlib_logging.Handler):
     """A ``logging.Handler`` that ships every record to Amund.
 
-    Drop this into ``logging.basicConfig(handlers=[MorseHandler()])``
+    Drop this into ``logging.basicConfig(handlers=[AmundHandler()])``
     or attach it to any specific logger. Every record emitted while an
     Amund trace is active (i.e. inside ``amund.run()`` /
     ``@amund.trace_agent`` / a ``with amund.span(...)``) gets
@@ -180,7 +180,7 @@ class MorseHandler(stdlib_logging.Handler):
 
     Args:
         service_name: Logical service tag persisted on every record. Defaults
-            to ``"morse_ai.sdk"`` to match ``amund.log()``. Customers
+            to ``"amund-sdk-python"`` to match ``amund.log()``. Customers
             should set this to their own service name (e.g. ``"api-prod"``).
         level: Standard ``logging.Handler`` level argument. Default
             ``logging.NOTSET`` lets the parent logger's level decide.
@@ -305,4 +305,4 @@ def structlog_processor(
     return event_dict
 
 
-__all__ = ["MorseHandler", "structlog_processor"]
+__all__ = ["AmundHandler", "structlog_processor"]

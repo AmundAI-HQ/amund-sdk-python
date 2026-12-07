@@ -25,7 +25,7 @@ _KEY = "av_test_key"  # pragma: allowlist secret
 _DEAD_ENDPOINT = "http://localhost:0/api/v1/traces/batch"
 
 _GIT_VARS = (
-    "MORSE_GIT_REVISION",
+    "AMUND_GIT_REVISION",
     "GITHUB_SHA",
     "CI_COMMIT_SHA",
     "RAILWAY_GIT_COMMIT_SHA",
@@ -471,8 +471,8 @@ def test_git_revision_precedence_order(monkeypatch):
 
 
 @pytest.mark.req("ATTR-06")
-def test_morse_git_revision_alone_needs_no_git_binary(monkeypatch):
-    monkeypatch.setenv("MORSE_GIT_REVISION", "abc123")
+def test_amund_git_revision_alone_needs_no_git_binary(monkeypatch):
+    monkeypatch.setenv("AMUND_GIT_REVISION", "abc123")
     monkeypatch.setenv("PATH", "")  # no git binary reachable
     assert env.get_git_revision() == "abc123"
 
@@ -486,7 +486,7 @@ def test_source_version_is_used_before_git_subprocess(monkeypatch):
 
 @pytest.mark.req("ATTR-06")
 def test_blank_env_values_are_skipped(monkeypatch):
-    monkeypatch.setenv("MORSE_GIT_REVISION", "   ")
+    monkeypatch.setenv("AMUND_GIT_REVISION", "   ")
     monkeypatch.setenv("GITHUB_SHA", "real")
     assert env.get_git_revision() == "real"
 
@@ -498,10 +498,10 @@ def test_git_revision_never_raises_without_git(monkeypatch):
 
 
 @pytest.mark.req("ATTR-06")
-def test_morse_git_revision_reaches_json_resource_and_otlp_resource(
+def test_amund_git_revision_reaches_json_resource_and_otlp_resource(
     monkeypatch, engine
 ):
-    monkeypatch.setenv("MORSE_GIT_REVISION", "abc123")
+    monkeypatch.setenv("AMUND_GIT_REVISION", "abc123")
     amund.init(api_key=_KEY, endpoint=_DEAD_ENDPOINT)
     with amund.run("agent"):
         pass
@@ -578,7 +578,7 @@ def test_service_version_reaches_json_resource(monkeypatch):
 
 @pytest.mark.req("ATTR-06")
 def test_service_version_absent_from_json_resource_when_unset(monkeypatch):
-    monkeypatch.setenv("MORSE_GIT_REVISION", "abc")  # force a resource dict
+    monkeypatch.setenv("AMUND_GIT_REVISION", "abc")  # force a resource dict
     amund.init(api_key=_KEY, endpoint=_DEAD_ENDPOINT)
     with amund.run("agent"):
         pass

@@ -1,12 +1,12 @@
 """LangChain callback handler adapter — instruments chains, LLMs, and tools.
 
-Drop-in instrumentation: add MorseCallbackHandler to any LangChain chain or agent
+Drop-in instrumentation: add AmundCallbackHandler to any LangChain chain or agent
 and spans are produced automatically without any manual SDK calls.
 
 Usage:
-    from amund.adapters.langchain import MorseCallbackHandler
+    from amund.adapters.langchain import AmundCallbackHandler
 
-    handler = MorseCallbackHandler(agent_name="my-agent")
+    handler = AmundCallbackHandler(agent_name="my-agent")
     chain = MyChain(callbacks=[handler])
     chain.run("What is 2+2?")
 
@@ -51,7 +51,7 @@ except ImportError:  # pragma: no cover
 
 
 # ---------------------------------------------------------------------------
-# MorseCallbackHandler
+# AmundCallbackHandler
 # ---------------------------------------------------------------------------
 
 from amund._internal.active_framework import (  # noqa: E402
@@ -83,7 +83,7 @@ if TYPE_CHECKING:
 # emit ``langgraph`` so dashboards can distinguish the two.
 _FRAMEWORK_NAME_LANGCHAIN = "langchain"
 
-__all__ = ["MorseCallbackHandler"]
+__all__ = ["AmundCallbackHandler"]
 
 # AID-01: compiled-graph / runnable names that are framework defaults, not an
 # app's identity. Never a "framework-native root name".
@@ -271,12 +271,12 @@ def _documents_with_preview(documents: Any) -> list[dict[str, Any]]:
     return docs
 
 
-class MorseCallbackHandler(_LCBaseCallbackHandler):
+class AmundCallbackHandler(_LCBaseCallbackHandler):
     """LangChain callback handler that produces Amund spans automatically.
 
     Attach to any chain or agent via the ``callbacks`` argument:
 
-        handler = MorseCallbackHandler("my-agent")
+        handler = AmundCallbackHandler("my-agent")
         chain = SomeChain(..., callbacks=[handler])
 
     Span mapping:
@@ -735,7 +735,7 @@ class MorseCallbackHandler(_LCBaseCallbackHandler):
                 adopt_thread_id(metadata.get("thread_id"))
         except Exception as exc:  # noqa: BLE001
             logger.debug(
-                "amund: MorseCallbackHandler.on_chain_start swallowed: %s",
+                "amund: AmundCallbackHandler.on_chain_start swallowed: %s",
                 exc,
             )
 
@@ -755,7 +755,7 @@ class MorseCallbackHandler(_LCBaseCallbackHandler):
             if self._fw_set_depth == 0:
                 clear_active_framework()
         except Exception as exc:  # noqa: BLE001
-            logger.debug("amund: MorseCallbackHandler.on_chain_end swallowed: %s", exc)
+            logger.debug("amund: AmundCallbackHandler.on_chain_end swallowed: %s", exc)
 
     def on_chain_error(
         self,
@@ -774,7 +774,7 @@ class MorseCallbackHandler(_LCBaseCallbackHandler):
                 clear_active_framework()
         except Exception as exc:  # noqa: BLE001
             logger.debug(
-                "amund: MorseCallbackHandler.on_chain_error swallowed: %s",
+                "amund: AmundCallbackHandler.on_chain_error swallowed: %s",
                 exc,
             )
 
@@ -819,7 +819,7 @@ class MorseCallbackHandler(_LCBaseCallbackHandler):
             ):
                 traced._span.model = model_name
         except Exception as exc:  # noqa: BLE001
-            logger.debug("amund: MorseCallbackHandler.on_llm_start swallowed: %s", exc)
+            logger.debug("amund: AmundCallbackHandler.on_llm_start swallowed: %s", exc)
 
     def on_llm_end(
         self,
@@ -831,8 +831,8 @@ class MorseCallbackHandler(_LCBaseCallbackHandler):
         try:
             self._on_llm_end_impl(response, run_id)
         except Exception as exc:  # noqa: BLE001
-            logger.debug("amund: MorseCallbackHandler.on_llm_end swallowed: %s", exc)
-            _report(exc, "morse_ai.adapters.langchain.00")
+            logger.debug("amund: AmundCallbackHandler.on_llm_end swallowed: %s", exc)
+            _report(exc, "amund.adapters.langchain.00")
             # Try to close the span anyway so it doesn't dangle.
             try:
                 self._close_span(run_id)
@@ -963,7 +963,7 @@ class MorseCallbackHandler(_LCBaseCallbackHandler):
             self._close_span(run_id, error=error)
             self._maybe_close_auto_trace(error=error)
         except Exception as exc:  # noqa: BLE001
-            logger.debug("amund: MorseCallbackHandler.on_llm_error swallowed: %s", exc)
+            logger.debug("amund: AmundCallbackHandler.on_llm_error swallowed: %s", exc)
 
     # ------------------------------------------------------------------
     # Tool callbacks
@@ -991,7 +991,7 @@ class MorseCallbackHandler(_LCBaseCallbackHandler):
             )
         except Exception as exc:  # noqa: BLE001
             logger.debug(
-                "amund: MorseCallbackHandler.on_tool_start swallowed: %s",
+                "amund: AmundCallbackHandler.on_tool_start swallowed: %s",
                 exc,
             )
 
@@ -1021,7 +1021,7 @@ class MorseCallbackHandler(_LCBaseCallbackHandler):
             self._close_span(run_id, output_data={"output": str(output)})
             self._maybe_close_auto_trace()
         except Exception as exc:  # noqa: BLE001
-            logger.debug("amund: MorseCallbackHandler.on_tool_end swallowed: %s", exc)
+            logger.debug("amund: AmundCallbackHandler.on_tool_end swallowed: %s", exc)
 
     def on_tool_error(
         self,
@@ -1034,7 +1034,7 @@ class MorseCallbackHandler(_LCBaseCallbackHandler):
             self._close_span(run_id, error=error)
             self._maybe_close_auto_trace(error=error)
         except Exception as exc:  # noqa: BLE001
-            logger.debug("amund: MorseCallbackHandler.on_tool_error swallowed: %s", exc)
+            logger.debug("amund: AmundCallbackHandler.on_tool_error swallowed: %s", exc)
 
     # ------------------------------------------------------------------
     # Retriever callbacks (@beta — subject to change before SDK v1.0)
@@ -1064,7 +1064,7 @@ class MorseCallbackHandler(_LCBaseCallbackHandler):
             )
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: on_retriever_start swallowed: %s", exc)
-            _report(exc, "morse_ai.adapters.langchain.01")
+            _report(exc, "amund.adapters.langchain.01")
 
     def on_retriever_end(
         self,
@@ -1111,7 +1111,7 @@ class MorseCallbackHandler(_LCBaseCallbackHandler):
             self._maybe_close_auto_trace()
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: on_retriever_end swallowed: %s", exc)
-            _report(exc, "morse_ai.adapters.langchain.02")
+            _report(exc, "amund.adapters.langchain.02")
 
     def on_retriever_error(
         self,
@@ -1127,7 +1127,7 @@ class MorseCallbackHandler(_LCBaseCallbackHandler):
             self._maybe_close_auto_trace(error=error)
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: on_retriever_error swallowed: %s", exc)
-            _report(exc, "morse_ai.adapters.langchain.03")
+            _report(exc, "amund.adapters.langchain.03")
 
 
 def _report(exc: BaseException, fingerprint: str) -> None:

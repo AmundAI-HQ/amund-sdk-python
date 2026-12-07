@@ -199,18 +199,18 @@ def test_langgraph_callback_manager_hook_is_patchable() -> None:
 def test_langchain_handler_subclasses_the_real_base() -> None:
     from langchain_core.callbacks import BaseCallbackHandler
 
-    from amund.adapters.langchain import MorseCallbackHandler
+    from amund.adapters.langchain import AmundCallbackHandler
 
     # The adapter falls back to a stub base class when langchain_core is
     # missing. With it installed the handler must be a REAL subclass, or
     # LangChain will not treat it as a callback handler at all.
-    assert issubclass(MorseCallbackHandler, BaseCallbackHandler), (
-        "MorseCallbackHandler is not a real BaseCallbackHandler subclass — the "
+    assert issubclass(AmundCallbackHandler, BaseCallbackHandler), (
+        "AmundCallbackHandler is not a real BaseCallbackHandler subclass — the "
         "import-time fallback stub was used, so LangChain will ignore it"
     )
 
-    handler = MorseCallbackHandler("contract-check")
+    handler = AmundCallbackHandler("contract-check")
     for hook in ("on_chain_start", "on_llm_start", "on_tool_start"):
         assert callable(getattr(handler, hook, None)), (
-            f"MorseCallbackHandler.{hook} is missing — LangChain dispatches to it"
+            f"AmundCallbackHandler.{hook} is missing — LangChain dispatches to it"
         )

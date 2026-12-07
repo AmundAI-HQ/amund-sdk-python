@@ -1,16 +1,16 @@
-"""AGE-240 — resource-level ``morse_ai.framework`` SDK tests.
+"""AGE-240 — resource-level ``amund.framework`` SDK tests.
 
 Verifies the framework auto-discovery layer that makes the founder's
 "customer code is unchanged regardless of SDK" promise load-bearing:
 
 - The Anthropic adapter (wrap-path) tags every emitted trace with
-  ``resource["morse_ai.framework"] = "anthropic"``.
+  ``resource["amund.framework"] = "anthropic"``.
 - The OpenAI Agents adapter (Runner.run) tags every trace with
   ``"openai-agents"``.
 - The LangChain handler tags traces with ``"langchain"``; the LangGraph
   subclass overrides to ``"langgraph"``.
 - When no adapter ran (e.g. customer manually opened ``run()`` and never
-  called an instrumented LLM), ``morse_ai.framework`` is OMITTED from
+  called an instrumented LLM), ``amund.framework`` is OMITTED from
   the resource block. Absence is the signal.
 - Framework + source coexist in the same resource block.
 """
@@ -92,7 +92,7 @@ class _FakeAnthropicClient:
 
 @pytest.mark.req("FW-DETECT-02")
 def test_anthropic_wrap_tags_framework_attr(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MORSE_API_KEY", "av_test")
+    monkeypatch.setenv("AMUND_API_KEY", "av_test")
     amund._ensure_initialized()
     from amund.adapters import anthropic as av_anthropic
 
@@ -103,7 +103,7 @@ def test_anthropic_wrap_tags_framework_attr(monkeypatch: pytest.MonkeyPatch) -> 
     try:
         import anthropic
 
-        monkeypatch.setattr(anthropic, "_morse_ai_installed", False, raising=False)
+        monkeypatch.setattr(anthropic, "_amund_installed", False, raising=False)
     except ImportError:
         pass
 
@@ -113,7 +113,7 @@ def test_anthropic_wrap_tags_framework_attr(monkeypatch: pytest.MonkeyPatch) -> 
 
     payload = _tracing._get_last_trace()
     assert payload is not None
-    assert payload.get("resource", {}).get("morse_ai.framework") == "anthropic"
+    assert payload.get("resource", {}).get("amund.framework") == "anthropic"
     # Thread-local must be cleared after the call returns.
     assert get_active_framework() is None
 
@@ -131,7 +131,7 @@ def test_anthropic_wrap_no_double_record_when_install_active(
     adapter was auto-installed AND ``anthropic_impl.py`` also called
     ``wrap()`` explicitly.
     """
-    monkeypatch.setenv("MORSE_API_KEY", "av_test")
+    monkeypatch.setenv("AMUND_API_KEY", "av_test")
     amund._ensure_initialized()
     # Simulate ``install()`` having run by setting the module marker.
     import sys
@@ -139,7 +139,7 @@ def test_anthropic_wrap_no_double_record_when_install_active(
     from amund.adapters import anthropic as av_anthropic
 
     fake_anthropic = type(sys)("anthropic")
-    fake_anthropic._morse_ai_installed = True
+    fake_anthropic._amund_installed = True
     monkeypatch.setitem(sys.modules, "anthropic", fake_anthropic)
 
     original = _FakeAnthropicClient()
@@ -171,7 +171,7 @@ def test_openai_agents_set_framework_marker(monkeypatch: pytest.MonkeyPatch) -> 
         payload = _emit_one_trace()
     finally:
         clear_active_framework()
-    assert payload.get("resource", {}).get("morse_ai.framework") == "openai-agents"
+    assert payload.get("resource", {}).get("amund.framework") == "openai-agents"
 
 
 # ---------------------------------------------------------------------------
@@ -182,9 +182,9 @@ def test_openai_agents_set_framework_marker(monkeypatch: pytest.MonkeyPatch) -> 
 @pytest.mark.req("FW-DETECT-04")
 def test_langchain_handler_sets_framework_marker() -> None:
     """on_chain_start sets the framework; on_chain_end clears."""
-    from amund.adapters.langchain import MorseCallbackHandler
+    from amund.adapters.langchain import AmundCallbackHandler
 
-    handler = MorseCallbackHandler(agent_name="lc-test")
+    handler = AmundCallbackHandler(agent_name="lc-test")
     with amund.run("lc-trace") as r:
         from uuid import uuid4
 
@@ -228,9 +228,9 @@ def test_langgraph_handler_overrides_to_langgraph() -> None:
 @pytest.mark.req("FW-DETECT-04")
 def test_langchain_chain_inside_trace_emits_framework_resource() -> None:
     """Chain spans covering the whole trace → emitted trace carries framework attr."""
-    from amund.adapters.langchain import MorseCallbackHandler
+    from amund.adapters.langchain import AmundCallbackHandler
 
-    handler = MorseCallbackHandler(agent_name="lc-test")
+    handler = AmundCallbackHandler(agent_name="lc-test")
     from uuid import uuid4
 
     rid = uuid4()
@@ -244,7 +244,7 @@ def test_langchain_chain_inside_trace_emits_framework_resource() -> None:
 
     payload = _tracing._get_last_trace()
     assert payload is not None
-    assert payload.get("resource", {}).get("morse_ai.framework") == "langchain"
+    assert payload.get("resource", {}).get("amund.framework") == "langchain"
 
 
 # ---------------------------------------------------------------------------
@@ -256,7 +256,7 @@ def test_langchain_chain_inside_trace_emits_framework_resource() -> None:
 def test_no_adapter_omits_framework_attr() -> None:
     """A pure ``with amund.run(...)`` with no LLM call gets NO framework attr."""
     payload = _emit_one_trace()
-    assert "resource" not in payload or "morse_ai.framework" not in payload.get(
+    assert "resource" not in payload or "amund.framework" not in payload.get(
         "resource", {}
     )
 
@@ -279,5 +279,5 @@ def test_framework_and_source_coexist() -> None:
     payload = _tracing._get_last_trace()
     assert payload is not None
     resource = payload.get("resource") or {}
-    assert resource.get("morse_ai.source") == "investigator"
-    assert resource.get("morse_ai.framework") == "anthropic"
+    assert resource.get("amund.source") == "investigator"
+    assert resource.get("amund.framework") == "anthropic"

@@ -1,7 +1,7 @@
 """LangGraph-aware adapter — extends the generic LangChain callback with graph metadata.
 
 LangGraph's `StateGraph` runs on top of LangChain's callback manager, so the
-existing `MorseCallbackHandler` already produces correct agent/llm/tool
+existing `AmundCallbackHandler` already produces correct agent/llm/tool
 spans for LangGraph invocations. This adapter adds graph-aware metadata on
 top:
 
@@ -65,7 +65,7 @@ from typing import TYPE_CHECKING, Any
 from amund._internal.agent_name import identity_legacy
 from amund._internal.errors import absorb_errors
 from amund.adapters._retrieval import build_documents
-from amund.adapters.langchain import MorseCallbackHandler
+from amund.adapters.langchain import AmundCallbackHandler
 from amund.spans import SpanData, SpanType
 from amund.tracing import _finalize_span, get_active_trace
 
@@ -75,7 +75,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger("amund")
 
 # Sentinel attribute on the langgraph module to mark instrumented.
-_INSTALL_FLAG = "_morse_ai_installed"
+_INSTALL_FLAG = "_amund_installed"
 
 # Default agent name when the adapter is auto-installed without explicit naming.
 # MHQ-1100: "LangGraph" is the compiled-graph default name, i.e. not a real one.
@@ -315,7 +315,7 @@ def _dedup_should_skip(state: Any, store_name: str, op_type: str) -> bool:
 
 
 def _scope_for_op(memory_op_type: str, is_store_search: bool = False) -> str:
-    """Map memory_op_type to morse.memory.scope value for ADR-023."""
+    """Map memory_op_type to amund.memory.scope value for ADR-023."""
     if memory_op_type == "consolidate":
         return "agent"
     if is_store_search or memory_op_type == "retrieve":
@@ -470,7 +470,7 @@ def _extract_node_name(
 # Two bridges are needed so the Correlation panel's Logs and Infra tabs
 # populate on Copilot-style LangGraph traces:
 #
-# Bridge 1 — _active_trace must be set BEFORE any MorseHandler log
+# Bridge 1 — _active_trace must be set BEFORE any AmundHandler log
 #   emission. The parent's _ensure_trace() already does this lazily on the
 #   first _open_span call, but the first log line inside a chain can fire
 #   between the LangChain callback dispatch and our _open_span. We satisfy
@@ -568,7 +568,7 @@ def _w3c_trace_id_to_uuid_hex(w3c_trace_id_int: int) -> str:
     return uuid.UUID(int=w3c_trace_id_int).hex
 
 
-class LangGraphCallbackHandler(MorseCallbackHandler):
+class LangGraphCallbackHandler(AmundCallbackHandler):
     """Graph-aware extension of the generic LangChain callback handler.
 
     Inherits all chain/llm/tool callback semantics from the parent and adds:
@@ -769,7 +769,7 @@ class LangGraphCallbackHandler(MorseCallbackHandler):
     ) -> None:
         # Issue 2 Bridge 1+2: on the ROOT chain (parent_run_id is None),
         # eagerly open the Amund trace BEFORE the parent's _open_span
-        # path runs. This both sets _active_trace (so MorseHandler-routed
+        # path runs. This both sets _active_trace (so AmundHandler-routed
         # log lines correlate) AND adopts the active W3C trace_id (so OTel-
         # auto-instrumented http/db spans share the trace).
         #
@@ -1741,7 +1741,7 @@ _original_callback_manager_init = None
 _original_add_handler = None
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.langgraph.install")
+@absorb_errors(fingerprint="amund.adapters.langgraph.install")
 def install(agent_name: str | None = None) -> bool:
     """Globally register a LangGraphCallbackHandler with LangChain.
 
@@ -1787,7 +1787,7 @@ def install(agent_name: str | None = None) -> bool:
             # means the user chose their own; a second auto-attached one would
             # record every call again.
             already_attached = any(
-                isinstance(h, MorseCallbackHandler)
+                isinstance(h, AmundCallbackHandler)
                 for h in (*self.handlers, *self.inheritable_handlers)
             )
             if not already_attached:
@@ -1803,12 +1803,12 @@ def install(agent_name: str | None = None) -> bool:
 
     # MHQ-1403: an explicit Amund handler added AFTER construction (e.g.
     # ``configure`` adding local callbacks) displaces the auto-installed one.
-    if not getattr(BaseCallbackManager.add_handler, "_morse_patched", False):
+    if not getattr(BaseCallbackManager.add_handler, "_amund_patched", False):
         _add_handler_original = BaseCallbackManager.add_handler
 
         def patched_add_handler(self: Any, handler: Any, inherit: bool = True) -> None:
             try:
-                if isinstance(handler, MorseCallbackHandler) and not getattr(
+                if isinstance(handler, AmundCallbackHandler) and not getattr(
                     handler, "_auto_installed", False
                 ):
                     for h in [
@@ -1821,7 +1821,7 @@ def install(agent_name: str | None = None) -> bool:
                 logger.debug("amund: add_handler dedup swallowed: %s", exc)
             _add_handler_original(self, handler, inherit)
 
-        patched_add_handler._morse_patched = True  # type: ignore[attr-defined]
+        patched_add_handler._amund_patched = True  # type: ignore[attr-defined]
         BaseCallbackManager.add_handler = patched_add_handler  # type: ignore[method-assign]
 
     # MEM-10: monkey-patch BaseCheckpointSaver + BaseStore surfaces.
@@ -1834,7 +1834,7 @@ def install(agent_name: str | None = None) -> bool:
     return True
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.langgraph.uninstall")
+@absorb_errors(fingerprint="amund.adapters.langgraph.uninstall")
 def uninstall() -> None:
     """Restore the original LangChain callback manager. Idempotent."""
     global _original_callback_manager_init, _original_add_handler

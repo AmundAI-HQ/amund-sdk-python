@@ -9,10 +9,10 @@ from amund import infra_capture as ic
 from amund.tracing import _get_last_trace, run
 
 _ENV = (
-    "MORSE_CAPTURE_INFRA",
-    "MORSE_CAPTURE_DB",
-    "MORSE_CAPTURE_HTTP",
-    "MORSE_CAPTURE_HTTP_EXCLUDE_HOSTS",
+    "AMUND_CAPTURE_INFRA",
+    "AMUND_CAPTURE_DB",
+    "AMUND_CAPTURE_HTTP",
+    "AMUND_CAPTURE_HTTP_EXCLUDE_HOSTS",
 )
 
 
@@ -55,7 +55,7 @@ def test_defaults_enable_db_and_http():
 @pytest.mark.req("INFRACAP-02")
 @pytest.mark.parametrize("value", ["0", "false", "no", "off", "FALSE"])
 def test_infra_zero_disables_both(monkeypatch, value):
-    monkeypatch.setenv("MORSE_CAPTURE_INFRA", value)
+    monkeypatch.setenv("AMUND_CAPTURE_INFRA", value)
     ic.maybe_enable_from_env()
     assert not ic._originals
     assert not ic._http_originals
@@ -63,7 +63,7 @@ def test_infra_zero_disables_both(monkeypatch, value):
 
 @pytest.mark.req("INFRACAP-02")
 def test_db_zero_disables_only_db(monkeypatch):
-    monkeypatch.setenv("MORSE_CAPTURE_DB", "0")
+    monkeypatch.setenv("AMUND_CAPTURE_DB", "0")
     ic.maybe_enable_from_env()
     assert not ic._originals
     assert "httpx" in ic._http_originals
@@ -71,7 +71,7 @@ def test_db_zero_disables_only_db(monkeypatch):
 
 @pytest.mark.req("INFRACAP-02")
 def test_http_zero_disables_only_http(monkeypatch):
-    monkeypatch.setenv("MORSE_CAPTURE_HTTP", "0")
+    monkeypatch.setenv("AMUND_CAPTURE_HTTP", "0")
     ic.maybe_enable_from_env()
     assert "sqlite3.connect" in ic._originals
     assert not ic._http_originals
@@ -79,8 +79,8 @@ def test_http_zero_disables_only_http(monkeypatch):
 
 @pytest.mark.req("INFRACAP-02")
 def test_specific_flag_wins_over_infra(monkeypatch):
-    monkeypatch.setenv("MORSE_CAPTURE_INFRA", "0")
-    monkeypatch.setenv("MORSE_CAPTURE_DB", "1")
+    monkeypatch.setenv("AMUND_CAPTURE_INFRA", "0")
+    monkeypatch.setenv("AMUND_CAPTURE_DB", "1")
     ic.maybe_enable_from_env()
     assert "sqlite3.connect" in ic._originals
     assert not ic._http_originals
@@ -88,7 +88,7 @@ def test_specific_flag_wins_over_infra(monkeypatch):
 
 @pytest.mark.req("INFRACAP-02")
 def test_garbage_value_falls_back_to_default(monkeypatch):
-    monkeypatch.setenv("MORSE_CAPTURE_INFRA", "maybe")
+    monkeypatch.setenv("AMUND_CAPTURE_INFRA", "maybe")
     ic.maybe_enable_from_env()
     assert "sqlite3.connect" in ic._originals
 

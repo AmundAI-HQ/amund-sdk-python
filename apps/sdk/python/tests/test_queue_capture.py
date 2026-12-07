@@ -10,9 +10,9 @@ celery = pytest.importorskip("celery")
 boto3 = pytest.importorskip("boto3")
 
 _ENV = (
-    "MORSE_CAPTURE_INFRA",
-    "MORSE_CAPTURE_QUEUE",
-    "MORSE_CAPTURE_QUEUE_CONSUMER",
+    "AMUND_CAPTURE_INFRA",
+    "AMUND_CAPTURE_QUEUE",
+    "AMUND_CAPTURE_QUEUE_CONSUMER",
 )
 BAD = "garbage-not-a-traceparent"
 
@@ -86,7 +86,7 @@ def test_celery_publish_outside_trace_records_nothing_and_does_not_inject(celery
 
 
 @pytest.mark.req("INFRACAP-07")
-@pytest.mark.parametrize("env", ["MORSE_CAPTURE_QUEUE", "MORSE_CAPTURE_INFRA"])
+@pytest.mark.parametrize("env", ["AMUND_CAPTURE_QUEUE", "AMUND_CAPTURE_INFRA"])
 def test_celery_kill_switches(monkeypatch, celery_app, env):
     monkeypatch.setenv(env, "0")
     qc.maybe_enable_from_env()
@@ -129,7 +129,7 @@ def test_celery_consumer_is_off_without_flag(celery_app):
 def test_celery_consumer_continues_producer_trace(monkeypatch, celery_app):
     from celery.signals import task_postrun, task_prerun
 
-    monkeypatch.setenv("MORSE_CAPTURE_QUEUE_CONSUMER", "1")
+    monkeypatch.setenv("AMUND_CAPTURE_QUEUE_CONSUMER", "1")
     qc.maybe_enable_from_env()
     producer_trace = "c" * 32
     task = _fake_task(celery_app, f"00-{producer_trace}-{'d' * 16}-01")
@@ -149,7 +149,7 @@ def test_celery_consumer_bad_or_missing_traceparent_starts_fresh_trace(
 ):
     from celery.signals import task_postrun, task_prerun
 
-    monkeypatch.setenv("MORSE_CAPTURE_QUEUE_CONSUMER", "1")
+    monkeypatch.setenv("AMUND_CAPTURE_QUEUE_CONSUMER", "1")
     qc.maybe_enable_from_env()
     task = _fake_task(celery_app, tp)
     task_prerun.send(sender=task, task_id="task-1", task=task)
@@ -244,7 +244,7 @@ def test_sqs_outside_trace_is_untouched(sqs):
 @pytest.mark.req("INFRACAP-07")
 def test_sqs_kill_switch(monkeypatch, sqs):
     client, stub, sent = sqs
-    monkeypatch.setenv("MORSE_CAPTURE_INFRA", "0")
+    monkeypatch.setenv("AMUND_CAPTURE_INFRA", "0")
     qc.maybe_enable_from_env()
     _send_ok(stub)
     with run("agent"):
@@ -260,7 +260,7 @@ def test_sqs_receive_requests_traceparent_only_with_consumer_flag(monkeypatch, s
     client.receive_message(QueueUrl=QUEUE_URL)
     assert "MessageAttributeNames" not in sent[0]
 
-    monkeypatch.setenv("MORSE_CAPTURE_QUEUE_CONSUMER", "1")
+    monkeypatch.setenv("AMUND_CAPTURE_QUEUE_CONSUMER", "1")
     stub.add_response("receive_message", {})
     client.receive_message(QueueUrl=QUEUE_URL)
     assert sent[1]["MessageAttributeNames"] == ["traceparent"]
@@ -268,7 +268,7 @@ def test_sqs_receive_requests_traceparent_only_with_consumer_flag(monkeypatch, s
 
 @pytest.mark.req("INFRACAP-08")
 def test_continue_from_sqs_message_joins_the_producer_trace(monkeypatch):
-    monkeypatch.setenv("MORSE_CAPTURE_QUEUE_CONSUMER", "1")
+    monkeypatch.setenv("AMUND_CAPTURE_QUEUE_CONSUMER", "1")
     trace = "e" * 32
     msg = {
         "MessageAttributes": {
@@ -292,7 +292,7 @@ def test_continue_from_sqs_message_joins_the_producer_trace(monkeypatch):
     ],
 )
 def test_continue_from_sqs_message_tolerates_bad_input(monkeypatch, msg):
-    monkeypatch.setenv("MORSE_CAPTURE_QUEUE_CONSUMER", "1")
+    monkeypatch.setenv("AMUND_CAPTURE_QUEUE_CONSUMER", "1")
     with qc.continue_from_sqs_message(msg, queue_url=QUEUE_URL):
         pass
     assert len(_get_last_trace()["trace"]["trace_id"]) == 32
@@ -308,18 +308,18 @@ def test_continue_from_sqs_message_is_passthrough_without_flag():
 def test_late_import_patcher_runs_after_first_import(tmp_path, monkeypatch):
     import sys
 
-    (tmp_path / "morse_late_probe.py").write_text("VALUE = 1\n")
+    (tmp_path / "amund_late_probe.py").write_text("VALUE = 1\n")
     monkeypatch.syspath_prepend(str(tmp_path))
-    sys.modules.pop("morse_late_probe", None)
+    sys.modules.pop("amund_late_probe", None)
     calls: list[bool] = []
     finder = qc._LateImportPatcher(
-        {"morse_late_probe": lambda: calls.append("morse_late_probe" in sys.modules)}
+        {"amund_late_probe": lambda: calls.append("amund_late_probe" in sys.modules)}
     )
     sys.meta_path.insert(0, finder)
     try:
         assert calls == []
-        import morse_late_probe  # noqa: F401
+        import amund_late_probe  # noqa: F401
     finally:
         sys.meta_path.remove(finder)
-        sys.modules.pop("morse_late_probe", None)
+        sys.modules.pop("amund_late_probe", None)
     assert calls == [True]

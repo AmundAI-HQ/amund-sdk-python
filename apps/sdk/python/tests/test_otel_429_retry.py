@@ -5,7 +5,7 @@ honor `Retry-After`, and **429 is not retried at all** — the batch is discarde
 on its first response.
 
 MHQ-660 then made the ingest limiter actually fire for Bearer-authenticated SDK
-traffic, which it previously never did, so Morse created exactly the condition
+traffic, which it previously never did, so Amund created exactly the condition
 under which its own client silently loses telemetry: an over-quota customer.
 MHQ-660's acceptance criterion — "429 with Retry-After → backoff → successful
 redelivery, no data loss" — was therefore unmet by the OTel rebuild.

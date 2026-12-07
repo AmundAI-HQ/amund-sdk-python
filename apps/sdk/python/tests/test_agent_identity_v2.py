@@ -153,7 +153,7 @@ def _ancestors(trace, span):
 
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
-    for k in ("OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "MORSE_AGENT_IDENTITY"):
+    for k in ("OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES", "AMUND_AGENT_IDENTITY"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(sys, "argv", ["pytest"])
     monkeypatch.setattr(sys.modules["__main__"], "__spec__", None, raising=False)
@@ -308,7 +308,7 @@ def test_run_name_becomes_app_label_and_discovered_root_keeps_identity():
     assert trace["trace"]["agent"] == "triage"
     assert trace["trace"]["metadata"] == {
         "identity_source": "framework",
-        "morse_app": "airline-support",
+        "amund_app": "airline-support",
     }
     assert [s["name"] for s in _agents(trace)] == ["triage", "a1"]
     assert "airline-support" not in {s["name"] for s in _spans(trace)}
@@ -355,7 +355,7 @@ def engine():
 
 
 @pytest.mark.req("AID-01", "AID-04")
-def test_otlp_root_span_carries_morse_app_and_identity_source(engine, monkeypatch):
+def test_otlp_root_span_carries_amund_app_and_identity_source(engine, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["run_service.py"])
     with tracing.run(None):
         pass
@@ -386,7 +386,7 @@ def test_otlp_root_span_carries_morse_app_and_identity_source(engine, monkeypatc
 
 @pytest.mark.req("AID-09")
 def test_legacy_flag_restores_pre_v2_naming_and_shape(monkeypatch):
-    monkeypatch.setenv("MORSE_AGENT_IDENTITY", "legacy")
+    monkeypatch.setenv("AMUND_AGENT_IDENTITY", "legacy")
     monkeypatch.setattr(sys, "argv", ["drv_lg.py"])
     trace = _invoke(_fanout_graph("hedge-fund", ANALYSTS[:3]), run_name=None)
     assert trace["trace"]["agent"] == "drv_lg"  # run(None) -> entry script, old way
@@ -398,7 +398,7 @@ def test_legacy_flag_restores_pre_v2_naming_and_shape(monkeypatch):
 
 @pytest.mark.req("AID-09")
 def test_legacy_flag_keeps_run_name_as_the_agent(monkeypatch):
-    monkeypatch.setenv("MORSE_AGENT_IDENTITY", "legacy")
+    monkeypatch.setenv("AMUND_AGENT_IDENTITY", "legacy")
     trace = _invoke(_react_graph("triage"), run_name="airline-support")
     assert trace["trace"]["agent"] == "airline-support"
     assert "metadata" not in trace["trace"]
@@ -450,4 +450,4 @@ def test_openai_agents_run_around_the_app_keeps_the_starting_agent_as_root():
         adapter.adopt_native_root(state, "Guardrail Agent")
         assert state.agent_name == "Triage Agent"
     trace = tracing._get_last_trace()
-    assert trace["trace"]["metadata"]["morse_app"] == "airline-support"
+    assert trace["trace"]["metadata"]["amund_app"] == "airline-support"

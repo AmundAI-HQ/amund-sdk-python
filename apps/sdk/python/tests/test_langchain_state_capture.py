@@ -25,7 +25,7 @@ import pytest
 from amund import tracing
 from amund.adapters.langchain import (
     _MAX_STATE_PAYLOAD_BYTES,
-    MorseCallbackHandler,
+    AmundCallbackHandler,
 )
 
 # ---------------------------------------------------------------------------
@@ -43,7 +43,7 @@ def _chain_serialized(name: str = "Node") -> dict:
 
 
 def _capture_chain_span(
-    handler: MorseCallbackHandler,
+    handler: AmundCallbackHandler,
     inputs: Any,
     outputs: Any,
 ) -> dict:
@@ -71,7 +71,7 @@ def _capture_chain_span(
 
 
 def test_dict_input_and_output_captured_unchanged():
-    handler = MorseCallbackHandler("test")
+    handler = AmundCallbackHandler("test")
     span = _capture_chain_span(
         handler,
         inputs={"messages": [{"role": "user", "content": "hi"}], "step": 1},
@@ -99,7 +99,7 @@ class AgentState(TypedDict):
 
 def test_typed_dict_input_and_output_captured_unchanged():
     """TypedDict instances are ``dict`` at runtime — must round-trip as-is."""
-    handler = MorseCallbackHandler("test")
+    handler = AmundCallbackHandler("test")
     state_in: AgentState = {"foo": 1, "bar": "input"}  # type: ignore[assignment]
     state_out: AgentState = {"foo": 2, "bar": "output"}  # type: ignore[assignment]
     span = _capture_chain_span(handler, state_in, state_out)
@@ -128,7 +128,7 @@ def test_pydantic_v2_model_captured_via_model_dump():
         def model_dump(self) -> dict:
             return {"question": self.question, "turn_count": self.turn_count}
 
-    handler = MorseCallbackHandler("test")
+    handler = AmundCallbackHandler("test")
     span = _capture_chain_span(
         handler,
         inputs=V2State("what?", 3),
@@ -148,7 +148,7 @@ def test_pydantic_v2_real_basemodel_if_installed():
         question: str
         turn_count: int = 0
 
-    handler = MorseCallbackHandler("test")
+    handler = AmundCallbackHandler("test")
     span = _capture_chain_span(
         handler,
         inputs=State(question="what?", turn_count=3),
@@ -178,7 +178,7 @@ def test_pydantic_v1_style_model_captured_via_dict():
 
         # Notably: no model_dump — this is the v1 path.
 
-    handler = MorseCallbackHandler("test")
+    handler = AmundCallbackHandler("test")
     span = _capture_chain_span(
         handler,
         inputs=V1Model(name="in", value=10),
@@ -201,7 +201,7 @@ class DCState:
 
 
 def test_dataclass_input_and_output_captured_via_asdict():
-    handler = MorseCallbackHandler("test")
+    handler = AmundCallbackHandler("test")
     span = _capture_chain_span(
         handler,
         inputs=DCState(step=1, label="in", nested={"k": "v"}),
@@ -236,7 +236,7 @@ def test_dataclass_input_and_output_captured_via_asdict():
 def test_non_dict_non_object_state_captured_as_value_wrapper(value: Any):
     """Anything we can't structurally coerce becomes {"value": str(...)} —
     NEVER None. The whole point of the AGE-260 fix is no silent drops."""
-    handler = MorseCallbackHandler("test")
+    handler = AmundCallbackHandler("test")
     span = _capture_chain_span(handler, inputs=value, outputs=value)
     assert span["input_data"] is not None
     assert span["output_data"] is not None
@@ -252,7 +252,7 @@ def test_non_dict_non_object_state_captured_as_value_wrapper(value: Any):
 def test_none_input_remains_none():
     """A legitimately-None input/output stays None — we only fix the silent-drop
     case where there WAS state but the strict isinstance check rejected it."""
-    handler = MorseCallbackHandler("test")
+    handler = AmundCallbackHandler("test")
     run_id = uuid.uuid4()
     with tracing.run("test-agent"):
         handler.on_chain_start(_chain_serialized("EmptyNode"), None, run_id=run_id)
@@ -277,7 +277,7 @@ def test_none_input_remains_none():
 def test_oversized_payload_is_truncated_not_dropped():
     """A multi-MB Pydantic dump must NOT ride through unchecked — but it also
     must NOT silently become None. We expect a truncation marker."""
-    handler = MorseCallbackHandler("test")
+    handler = AmundCallbackHandler("test")
     # Build a dict whose JSON encoding exceeds the cap.
     big_str = "x" * (_MAX_STATE_PAYLOAD_BYTES + 10_000)
     big = {"messages": [{"role": "user", "content": big_str}]}
@@ -318,7 +318,7 @@ def test_dict_with_nested_object_round_trips_via_json_fallback():
         def __repr__(self) -> str:
             return f"Sub(x={self.x})"
 
-    handler = MorseCallbackHandler("test")
+    handler = AmundCallbackHandler("test")
     span = _capture_chain_span(
         handler,
         inputs={"sub": Sub(1), "msg": "hi"},
@@ -339,12 +339,12 @@ def test_dict_with_nested_object_round_trips_via_json_fallback():
 
 
 def test_ensure_dict_returns_none_for_none():
-    assert MorseCallbackHandler._ensure_dict(None) is None
+    assert AmundCallbackHandler._ensure_dict(None) is None
 
 
 def test_ensure_dict_passthrough_for_dict():
     obj = {"a": 1}
-    assert MorseCallbackHandler._ensure_dict(obj) == {"a": 1}
+    assert AmundCallbackHandler._ensure_dict(obj) == {"a": 1}
 
 
 def test_ensure_dict_unserializable_object_falls_back_to_str():
@@ -357,7 +357,7 @@ def test_ensure_dict_unserializable_object_falls_back_to_str():
         # str() works on so we hit the {"value": str(x)} branch.
 
     w = Weird()
-    result = MorseCallbackHandler._ensure_dict(w)
+    result = AmundCallbackHandler._ensure_dict(w)
     assert result is not None
     assert result == {"value": "<weird>"}
 
@@ -365,7 +365,7 @@ def test_ensure_dict_unserializable_object_falls_back_to_str():
 def test_ensure_dict_payload_size_marker_serializable():
     """The truncation marker must itself be JSON-encodable (no recursion)."""
     big_dict = {"data": "y" * (_MAX_STATE_PAYLOAD_BYTES + 100)}
-    result = MorseCallbackHandler._ensure_dict(big_dict)
+    result = AmundCallbackHandler._ensure_dict(big_dict)
     assert result is not None
     # Should be encodable (no exceptions).
     encoded = json.dumps(result)

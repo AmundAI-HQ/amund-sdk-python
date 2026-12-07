@@ -47,8 +47,8 @@ def test_healthy_process_creates_no_diagnostics_thread():
 def test_no_sender_is_built_without_an_api_key(monkeypatch):
     """No API key ⇒ no authenticated destination ⇒ local-log-only. This is the
     accepted loss recorded in the spec, asserted so it stays deliberate."""
-    monkeypatch.delenv("MORSE_API_KEY", raising=False)
-    monkeypatch.delenv("MORSE_ENDPOINT", raising=False)
+    monkeypatch.delenv("AMUND_API_KEY", raising=False)
+    monkeypatch.delenv("AMUND_ENDPOINT", raising=False)
 
     diagnostics.report(_raise_inside_sdk(), fingerprint="test.no_key")
 
@@ -57,13 +57,13 @@ def test_no_sender_is_built_without_an_api_key(monkeypatch):
 
 @pytest.mark.req("SDKDIAG-01")
 def test_kill_switch_beats_server_debug(monkeypatch):
-    monkeypatch.setenv("MORSE_SDK_DISABLE_TELEMETRY", "1")
+    monkeypatch.setenv("AMUND_SDK_DISABLE_TELEMETRY", "1")
     diagnostics.set_level(diagnostics.LEVEL_DEBUG)
 
     assert diagnostics._transmission_allowed() is False
 
 
-# --- SDKDIAG-02 — Morse-scoped payload --------------------------------------
+# --- SDKDIAG-02 — Amund-scoped payload --------------------------------------
 
 
 @pytest.mark.req("SDKDIAG-02")
@@ -156,8 +156,8 @@ def test_report_never_raises_even_when_everything_fails(monkeypatch):
         raise RuntimeError("stack builder exploded")
 
     monkeypatch.setattr(diagnostics, "build_scoped_stack", _boom)
-    monkeypatch.setenv("MORSE_API_KEY", "test-key")  # pragma: allowlist secret
-    monkeypatch.setenv("MORSE_ENDPOINT", "https://example.invalid")
+    monkeypatch.setenv("AMUND_API_KEY", "test-key")  # pragma: allowlist secret
+    monkeypatch.setenv("AMUND_ENDPOINT", "https://example.invalid")
 
     diagnostics.report(ValueError("boom"), fingerprint="test.explode")
 
@@ -175,8 +175,8 @@ def test_reentrancy_fence_stops_self_reporting(monkeypatch):
         return real_scrub(extra)
 
     monkeypatch.setattr(diagnostics, "_scrub_extra", _reentrant)
-    monkeypatch.setenv("MORSE_API_KEY", "test-key")  # pragma: allowlist secret
-    monkeypatch.setenv("MORSE_ENDPOINT", "https://example.invalid")
+    monkeypatch.setenv("AMUND_API_KEY", "test-key")  # pragma: allowlist secret
+    monkeypatch.setenv("AMUND_ENDPOINT", "https://example.invalid")
 
     diagnostics.report(ValueError("outer"), fingerprint="test.outer")
 
@@ -239,7 +239,7 @@ def test_queue_full_is_counted():
 
 @pytest.mark.req("SDKDIAG-10")
 def test_opted_out_customer_still_sees_errors_locally(monkeypatch, caplog):
-    monkeypatch.setenv("MORSE_SDK_DISABLE_TELEMETRY", "1")
+    monkeypatch.setenv("AMUND_SDK_DISABLE_TELEMETRY", "1")
 
     with caplog.at_level(logging.WARNING, logger="amund._internal"):
         diagnostics.report(ValueError("boom"), fingerprint="test.optout")
@@ -250,7 +250,7 @@ def test_opted_out_customer_still_sees_errors_locally(monkeypatch, caplog):
 
 @pytest.mark.req("SDKDIAG-10")
 def test_opted_out_customer_still_sees_delivery_loss(monkeypatch, caplog):
-    monkeypatch.setenv("MORSE_SDK_DISABLE_TELEMETRY", "1")
+    monkeypatch.setenv("AMUND_SDK_DISABLE_TELEMETRY", "1")
 
     with caplog.at_level(logging.WARNING, logger="amund._internal"):
         diagnostics.record_drop(diagnostics.REASON_QUEUE_FULL, "span", 5)
@@ -299,11 +299,11 @@ def test_swallow_site_helper_reports_without_changing_control_flow():
     try:
         # The helper returns None and never raises — the caller's `except`
         # block continues exactly as before.
-        assert tracing._report(ValueError("boom"), "morse_ai.tracing.test") is None
+        assert tracing._report(ValueError("boom"), "amund.tracing.test") is None
     finally:
         diagnostics.report = original  # type: ignore[assignment]
 
-    assert seen == ["morse_ai.tracing.test"]
+    assert seen == ["amund.tracing.test"]
 
 
 @pytest.mark.req("SDKDIAG-07")
@@ -319,7 +319,7 @@ def test_absorb_errors_reports_and_returns_none():
     diagnostics.report = _capture  # type: ignore[assignment]
     try:
 
-        @absorb_errors("morse_ai.test.absorb")
+        @absorb_errors("amund.test.absorb")
         def _boom():
             raise KeyError("nope")
 
@@ -327,7 +327,7 @@ def test_absorb_errors_reports_and_returns_none():
     finally:
         diagnostics.report = original  # type: ignore[assignment]
 
-    assert seen == ["morse_ai.test.absorb"]
+    assert seen == ["amund.test.absorb"]
 
 
 class TestSecretAssignmentIsUnconditional:
@@ -336,7 +336,7 @@ class TestSecretAssignmentIsUnconditional:
 
     The pattern is disableable, because an org may legitimately want raw
     `password=` values in *their own* spans. This channel is different: the
-    published disclosure (SDKDIAG-02) promises Morse receives no customer data,
+    published disclosure (SDKDIAG-02) promises Amund receives no customer data,
     and that promise must not be defeatable by a telemetry preference.
     """
 

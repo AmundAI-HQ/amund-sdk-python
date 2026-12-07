@@ -402,7 +402,7 @@ def test_hostile_objects_never_escape():
 
 
 # ---------------------------------------------------------------------------
-# OTLP: exact keys and types, root span only, no morse.* keys
+# OTLP: exact keys and types, root span only, every key under amund.*
 # ---------------------------------------------------------------------------
 
 
@@ -439,7 +439,7 @@ def test_otlp_keys_and_types_are_exact(engine):
     assert harness_attrs["amund.harness.channels_incomplete"] is True
     assert harness_attrs["amund.harness.parent_hash"] == B
     assert harness_attrs["amund.harness.run_role"] == "probe"
-    assert not [k for k in attrs if k.startswith("morse.")]
+    assert not [k for k in attrs if not k.startswith("amund.")]
 
 
 def test_otlp_only_declared_fields_are_emitted(engine):

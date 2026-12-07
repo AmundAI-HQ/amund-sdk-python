@@ -16,7 +16,7 @@ import respx
 import amund
 from amund import otel_provider, tracing
 
-BASE = "https://api.morse.test"
+BASE = "https://api.amund.test"
 BODY = {
     "name": "triage",
     "version": 3,

@@ -33,7 +33,7 @@ with ``metadata.location`` for Vertex.
 
 Framework double-recording: a call made while a framework adapter owns the
 model call (``get_llm_owner()``) or inside an open framework ``llm`` span (for
-example LangChain ``ChatGoogleGenerativeAI`` under ``MorseCallbackHandler``) is
+example LangChain ``ChatGoogleGenerativeAI`` under ``AmundCallbackHandler``) is
 not recorded again. Google ADK has no Amund adapter today, so ADK's model calls
 are recorded here; ADK's own OpenTelemetry spans are not exported to Amund.
 """
@@ -61,7 +61,7 @@ from amund.tracing import run as _av_run
 logger = logging.getLogger("amund")
 
 _FRAMEWORK_NAME = "google-genai"
-_INSTALL_FLAG = "_morse_ai_installed"
+_INSTALL_FLAG = "_amund_installed"
 _CONTENT_BYTE_CAP = 4096
 
 _SPAN_NAME = "google_genai.models.generate_content"
@@ -698,7 +698,7 @@ def is_installed() -> bool:
     return bool(getattr(genai, _INSTALL_FLAG, False))
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.google_genai.install")
+@absorb_errors(fingerprint="amund.adapters.google_genai.install")
 def install() -> bool:
     """Patch ``google.genai`` so every client is traced. Idempotent.
 
@@ -754,7 +754,7 @@ def install() -> bool:
     return True
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.google_genai.uninstall")
+@absorb_errors(fingerprint="amund.adapters.google_genai.uninstall")
 def uninstall() -> None:
     """Restore the original methods. Idempotent."""
     while _patched:

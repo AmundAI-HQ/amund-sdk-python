@@ -68,8 +68,8 @@ logger = logging.getLogger("amund")
 _CONTENT_BYTE_CAP = 4096
 
 _FRAMEWORK_NAME = "openai"
-_INSTALL_FLAG = "_morse_ai_installed"
-_WRAPPED_MARKER = "_morse_ai_wrapped"
+_INSTALL_FLAG = "_amund_installed"
+_WRAPPED_MARKER = "_amund_wrapped"
 
 _original_create = None
 _original_acreate = None
@@ -86,7 +86,7 @@ _SPAN_NAMES = {
 ClientT = TypeVar("ClientT")
 
 _summarize_mode: ContextVar[bool] = ContextVar(
-    "morse_ai_openai_summarize_mode", default=False
+    "amund_openai_summarize_mode", default=False
 )
 
 
@@ -531,7 +531,7 @@ def _responses_thread_facts(
 
 # ---------------------------------------------------------------------------
 # MHQ-1741 — Azure OpenAI. An Azure call names a *deployment* (``model=`` is
-# the deployment name, e.g. "morse-hr-mini"), and the Responses API echoes
+# the deployment name, e.g. "amund-hr-mini"), and the Responses API echoes
 # that deployment name back as ``response.model`` (measured 2026-11-04 on
 # api-version 2025-04-01-preview and on /openai/v1, streamed and not), so the
 # span was unpriceable. Chat Completions bodies carry the canonical dated model
@@ -553,12 +553,12 @@ _AZURE_HOST_SUFFIXES = (
     ".openai.azure.cn",
 )
 _AZURE_CLIENT_CLASSES = {"AzureOpenAI", "AsyncAzureOpenAI", "BaseAzureClient"}
-_AZURE_HOOK_MARKER = "_morse_ai_azure_hook"
+_AZURE_HOOK_MARKER = "_amund_azure_hook"
 _DEPLOYMENT_IN_PATH = re.compile(r"/deployments/([^/?#]+)")
 
 # Set for the duration of one traced Azure call; the httpx hook writes into it.
 _azure_slot: ContextVar[dict[str, Any] | None] = ContextVar(
-    "morse_ai_openai_azure_slot", default=None
+    "amund_openai_azure_slot", default=None
 )
 
 
@@ -972,7 +972,7 @@ def _framework_records_call() -> bool:
 
     MHQ-1506: with the raw client auto-installed, an openai-agents run (which
     records its own ``llm`` spans from the runner hooks) and a LangChain
-    ``ChatOpenAI`` call under ``MorseCallbackHandler`` (whose ``llm`` span is
+    ``ChatOpenAI`` call under ``AmundCallbackHandler`` (whose ``llm`` span is
     the innermost open span) would otherwise be recorded twice.
     """
     if get_llm_owner() is not None:
@@ -1597,7 +1597,7 @@ def is_installed() -> bool:
     return getattr(openai, _INSTALL_FLAG, False)
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.openai.install")
+@absorb_errors(fingerprint="amund.adapters.openai.install")
 def install() -> bool:
     """Monkey-patch the OpenAI SDK so every client is instrumented.
 
@@ -1662,7 +1662,7 @@ def install() -> bool:
     return True
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.openai.uninstall")
+@absorb_errors(fingerprint="amund.adapters.openai.uninstall")
 def uninstall() -> None:
     """Restore the original OpenAI methods. Idempotent."""
     global _original_create, _original_acreate

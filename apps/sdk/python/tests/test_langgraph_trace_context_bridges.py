@@ -3,11 +3,11 @@
 Issue 2 / Phase 12.5 follow-up: verify the LangGraphCallbackHandler
 
   1. Eagerly sets ``_active_trace`` on root ``on_chain_start`` so log lines
-     fired inside the chain (via the MorseHandler) can read the active
+     fired inside the chain (via the AmundHandler) can read the active
      trace_id.
   2. Resets ``_active_trace`` on root ``on_chain_end`` / ``on_chain_error``.
   3. Adopts the active W3C trace_id (from a live OpenTelemetry SpanContext)
-     as the Morse trace_id when one is available.
+     as the Amund trace_id when one is available.
   4. Falls back cleanly to ``uuid4()`` generation when no OTel context is
      active or OTel isn't installed.
   5. Nested chains (``parent_run_id is not None``) do NOT clobber the root
@@ -85,7 +85,7 @@ def _reset_active_trace():
 def test_root_on_chain_start_sets_active_trace():
     """Root chain start must populate _active_trace before any child span fires.
 
-    The MorseHandler.emit() (Phase 12.5 Tier 1.1) reads _active_trace at
+    The AmundHandler.emit() (Phase 12.5 Tier 1.1) reads _active_trace at
     log time. Without this bridge, log lines fired in the chain ship with
     trace_id=None and never correlate to the AI trace on the dashboard.
     """
@@ -243,7 +243,7 @@ def test_root_chain_adopts_w3c_trace_id_when_otel_context_active(
     state = tracing._active_trace.get()
     assert state is not None
     assert state.trace_id == w3c_trace_hex, (
-        "Morse trace_id must equal the W3C trace_id when an OTel context is active"
+        "Amund trace_id must equal the W3C trace_id when an OTel context is active"
     )
 
     handler.on_chain_end({"output": "done"}, run_id=run_id)
@@ -359,10 +359,10 @@ def test_end_to_end_log_line_inherits_chain_trace_id(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """A stdlib log call inside the chain must produce a payload with the
-    same trace_id as the chain's Morse trace.
+    same trace_id as the chain's Amund trace.
 
     This is what the Logs tab on the Copilot trace relies on:
-    MorseHandler.emit calls _current_trace_context which reads
+    AmundHandler.emit calls _current_trace_context which reads
     _active_trace.get(). Without Bridge 1, trace_id is None.
     """
     w3c_trace_hex = W3C_EXAMPLE_TRACE_HEX
@@ -381,7 +381,7 @@ def test_end_to_end_log_line_inherits_chain_trace_id(
         run_id=run_id,
     )
 
-    # Simulate the MorseHandler's read path — same function the
+    # Simulate the AmundHandler's read path — same function the
     # handler uses inside emit().
     log_trace_id, log_span_id = _current_trace_context()
     assert log_trace_id == w3c_trace_hex, (
@@ -521,13 +521,13 @@ def test_explicit_trace_wrap_still_works_no_bridge_interference():
 def test_bridge_does_not_break_logging_handler_attach_via_root_logger(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """Attach the MorseHandler to a logger and verify a log call inside
+    """Attach the AmundHandler to a logger and verify a log call inside
     the open chain ships a record (in-memory; no real transport).
 
     Belt-and-suspenders for the end-to-end story — the failure mode this
     catches is the handler raising on missing trace context (it shouldn't).
     """
-    from amund.logging import MorseHandler
+    from amund.logging import AmundHandler
 
     captured: list[dict[str, Any]] = []
 
@@ -547,7 +547,7 @@ def test_bridge_does_not_break_logging_handler_attach_via_root_logger(
 
     test_logger = stdlib_logging.getLogger("amund.tests.bridge")
     test_logger.setLevel(stdlib_logging.INFO)
-    test_logger.addHandler(MorseHandler())
+    test_logger.addHandler(AmundHandler())
 
     handler = LangGraphCallbackHandler("test-agent")
     run_id = uuid.uuid4()
@@ -563,7 +563,7 @@ def test_bridge_does_not_break_logging_handler_attach_via_root_logger(
     for h in list(test_logger.handlers):
         test_logger.removeHandler(h)
 
-    assert captured, "MorseHandler must have enqueued at least one record"
+    assert captured, "AmundHandler must have enqueued at least one record"
     # _enqueue_log receives the un-wrapped record payload (the {"logs": [...]}
     # envelope is added inside _enqueue_log itself before transport.track).
     record = captured[0]

@@ -1,10 +1,10 @@
 """Phase 6c Wave 1.3 — env-based init + transparency log + non-invasive isolation tests.
 
 Verifies:
-- Env-based auto-init from MORSE_API_KEY
-- MORSE_ENDPOINT / MORSE_FLUSH_INTERVAL_SECONDS overrides
-- MORSE_DISABLED makes track()/record()/etc. silent no-ops
-- MORSE_SDK_DEBUG raises internal-error log level
+- Env-based auto-init from AMUND_API_KEY
+- AMUND_ENDPOINT / AMUND_FLUSH_INTERVAL_SECONDS overrides
+- AMUND_DISABLED makes track()/record()/etc. silent no-ops
+- AMUND_SDK_DEBUG raises internal-error log level
 - Destination-URL transparency log fires once per (process, endpoint)
 - Re-init with same endpoint does NOT re-log; different endpoint DOES
 - @absorb_errors catches all internal exceptions; customer code keeps running
@@ -37,9 +37,9 @@ def teardown_function() -> None:
 
 
 def test_track_auto_inits_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Setting MORSE_API_KEY in env triggers auto-init on first use."""
-    monkeypatch.setenv("MORSE_API_KEY", "av_env_test")
-    monkeypatch.setenv("MORSE_ENDPOINT", "http://localhost:9999/api/v1/traces/batch")
+    """Setting AMUND_API_KEY in env triggers auto-init on first use."""
+    monkeypatch.setenv("AMUND_API_KEY", "av_env_test")
+    monkeypatch.setenv("AMUND_ENDPOINT", "http://localhost:9999/api/v1/traces/batch")
 
     assert amund._client is None
     amund.track(agent_id="my-agent", run_data={"success": True})
@@ -49,8 +49,8 @@ def test_track_auto_inits_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_no_api_key_keeps_sdk_dormant(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without MORSE_API_KEY, the SDK stays dormant and track() is no-op."""
-    monkeypatch.delenv("MORSE_API_KEY", raising=False)
+    """Without AMUND_API_KEY, the SDK stays dormant and track() is no-op."""
+    monkeypatch.delenv("AMUND_API_KEY", raising=False)
     amund.track(agent_id="my-agent", run_data={"success": True})
     assert amund._client is None
 
@@ -58,7 +58,7 @@ def test_no_api_key_keeps_sdk_dormant(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_no_api_key_emits_one_time_warning(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.delenv("MORSE_API_KEY", raising=False)
+    monkeypatch.delenv("AMUND_API_KEY", raising=False)
     with caplog.at_level(logging.WARNING, logger="amund"):
         amund.track(agent_id="a", run_data={})
         amund.track(agent_id="a", run_data={})
@@ -69,26 +69,26 @@ def test_no_api_key_emits_one_time_warning(
 
 
 def test_explicit_init_overrides_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MORSE_API_KEY", "av_env_value")
+    monkeypatch.setenv("AMUND_API_KEY", "av_env_value")
     amund.init(api_key="av_explicit_value")
     assert amund._client is not None
     assert amund._client._api_key == "av_explicit_value"
 
 
 # ---------------------------------------------------------------------------
-# MORSE_DISABLED short-circuit
+# AMUND_DISABLED short-circuit
 # ---------------------------------------------------------------------------
 
 
 def test_disabled_makes_init_a_noop(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MORSE_DISABLED", "1")
+    monkeypatch.setenv("AMUND_DISABLED", "1")
     amund.init(api_key="av_test")
     assert amund._client is None  # init bailed without constructing transport
 
 
 def test_disabled_makes_track_a_noop(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MORSE_DISABLED", "1")
-    monkeypatch.setenv("MORSE_API_KEY", "av_test")
+    monkeypatch.setenv("AMUND_DISABLED", "1")
+    monkeypatch.setenv("AMUND_API_KEY", "av_test")
     amund.track(agent_id="a", run_data={"x": 1})
     assert amund._client is None
 
@@ -236,7 +236,7 @@ def test_reporter_never_raises() -> None:
 def test_telemetry_opt_out_still_logs_locally(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """SDKDIAG-10: MORSE_SDK_DISABLE_TELEMETRY stops TRANSMISSION, not visibility.
+    """SDKDIAG-10: AMUND_SDK_DISABLE_TELEMETRY stops TRANSMISSION, not visibility.
 
     Behaviour change from MHQ-908 — this test previously asserted the opposite
     (opting out silenced the local log too). That made opting out cost the
@@ -244,7 +244,7 @@ def test_telemetry_opt_out_still_logs_locally(
     stop data leaving their process, not to blind their engineers.
     """
     diagnostics._reset_for_testing()
-    monkeypatch.setenv("MORSE_SDK_DISABLE_TELEMETRY", "1")
+    monkeypatch.setenv("AMUND_SDK_DISABLE_TELEMETRY", "1")
     with caplog.at_level(logging.WARNING, logger="amund._internal"):
         diagnostics.report(ValueError("boom"), fingerprint="test.disabled")
     assert any("test.disabled" in r.getMessage() for r in caplog.records), (
@@ -256,9 +256,9 @@ def test_telemetry_opt_out_still_logs_locally(
 def test_sdk_debug_raises_log_level(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """MORSE_SDK_DEBUG=1 logs internal errors at ERROR (default WARNING)."""
+    """AMUND_SDK_DEBUG=1 logs internal errors at ERROR (default WARNING)."""
     diagnostics._reset_for_testing()
-    monkeypatch.setenv("MORSE_SDK_DEBUG", "1")
+    monkeypatch.setenv("AMUND_SDK_DEBUG", "1")
     with caplog.at_level(logging.WARNING, logger="amund._internal"):
         diagnostics.report(ValueError("boom"), fingerprint="test.debug_level")
     error_lines = [
@@ -266,4 +266,4 @@ def test_sdk_debug_raises_log_level(
         for r in caplog.records
         if r.levelno == logging.ERROR and "test.debug_level" in r.getMessage()
     ]
-    assert error_lines, "MORSE_SDK_DEBUG should escalate to ERROR level"
+    assert error_lines, "AMUND_SDK_DEBUG should escalate to ERROR level"

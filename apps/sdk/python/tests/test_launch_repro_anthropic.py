@@ -6,7 +6,7 @@ recorded response shapes from the dogfood round. No key, no network.
 - MHQ-1415 item 2: a failed ``messages.create`` (401) under the zero-code
   install must leave a failed ``llm`` span carrying the requested model.
 - MHQ-1415 item 3: LangChain-Anthropic with ``init()`` (zero-code Anthropic
-  install) plus ``MorseCallbackHandler`` must give ONE ``llm`` span per call,
+  install) plus ``AmundCallbackHandler`` must give ONE ``llm`` span per call,
   not an extra empty ``anthropic.messages.create`` span.
 - MHQ-1414 (LangChain path): cache-write tokens reach the span as
   ``cache_write_tokens`` instead of being priced as plain input.
@@ -107,7 +107,7 @@ def test_mhq1415_langchain_anthropic_with_init_and_handler_one_span_per_call(ins
     httpx = pytest.importorskip("httpx")
     from langchain_anthropic import ChatAnthropic
 
-    from amund.adapters.langchain import MorseCallbackHandler
+    from amund.adapters.langchain import AmundCallbackHandler
 
     with respx.mock(assert_all_called=False) as mock:
         mock.post("https://api.anthropic.com/v1/messages").mock(
@@ -118,7 +118,7 @@ def test_mhq1415_langchain_anthropic_with_init_and_handler_one_span_per_call(ins
             api_key="test",  # pragma: allowlist secret
             max_retries=0,
         )
-        handler = MorseCallbackHandler(agent_name="lc-anthropic")
+        handler = AmundCallbackHandler(agent_name="lc-anthropic")
         with tracing.run("lc-anthropic"):
             llm.invoke("hi", config={"callbacks": [handler]})
             llm.invoke("again", config={"callbacks": [handler]})
@@ -141,7 +141,7 @@ def test_mhq1414_langchain_cache_write_tokens_reach_the_span():
     from langchain_core.messages import AIMessage
     from langchain_core.outputs import ChatGeneration, ChatResult
 
-    from amund.adapters.langchain import MorseCallbackHandler
+    from amund.adapters.langchain import AmundCallbackHandler
 
     class _CacheWriteChat(BaseChatModel):
         @property
@@ -168,7 +168,7 @@ def test_mhq1414_langchain_cache_write_tokens_reach_the_span():
         with tracing.run("cache-write"):
             _CacheWriteChat().invoke(
                 "x",
-                config={"callbacks": [MorseCallbackHandler(agent_name="cache-write")]},
+                config={"callbacks": [AmundCallbackHandler(agent_name="cache-write")]},
             )
     finally:
         tracing._active_trace.reset(token)

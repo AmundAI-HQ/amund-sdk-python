@@ -86,7 +86,7 @@ class BatchTransport:
     Wire format routing:
     - Events with "traces" key → sent as {"traces": [...]} to the traces endpoint
     - Events with "logs" key → sent as {"logs": [...]} to ``/api/v1/logs/ingest``
-      (Phase 12.5 Tier 1.1 — MorseHandler / structlog processor path).
+      (Phase 12.5 Tier 1.1 — AmundHandler / structlog processor path).
     - Events without either key → sent as {"runs": [...]} to the traces endpoint.
       NOTE: the backend has no /runs ingest route; this path will 422. All SDK
       public APIs (record/trace_agent/run/span) emit the "traces" key. This
@@ -167,7 +167,7 @@ class BatchTransport:
             headers={
                 "Authorization": f"Bearer {self._api_key}",
                 "Content-Type": "application/json",
-                "User-Agent": f"morse_ai-python/{__version__}",
+                "User-Agent": f"amund-python/{__version__}",
             },
         )
         try:
@@ -201,7 +201,7 @@ class BatchTransport:
           collected and sent as {"traces": [<all trace entries>]} to the
           configured traces endpoint.
         - Events that have a "logs" key are Phase 12.5 Tier 1.1 log records
-          (from ``MorseHandler`` / structlog processor). Collected and
+          (from ``AmundHandler`` / structlog processor). Collected and
           sent as {"logs": [<all log entries>]} to ``/api/v1/logs/ingest``
           on the same host.
         - Events without either key are v1 RunRecord dicts. They are
@@ -330,7 +330,7 @@ class BatchTransport:
             # SDKDIAG-05: the server pushes the SDK's self-reporting verbosity
             # on responses we are already receiving.
             with contextlib.suppress(Exception):  # advisory header
-                diagnostics.set_level(resp.headers.get("X-Morse-Diagnostics"))
+                diagnostics.set_level(resp.headers.get("X-Amund-Diagnostics"))
 
             status = resp.status_code
             if status < 400:
@@ -461,9 +461,9 @@ class BatchTransport:
                     )
             # TQE-05 headers (emitted by the server on every ingest response).
             for header, key in (
-                ("X-Morse-Quota-Limit", "quota_limit"),
-                ("X-Morse-Quota-Remaining", "quota_remaining"),
-                ("X-Morse-Quota-Reset", "quota_reset"),
+                ("X-Amund-Quota-Limit", "quota_limit"),
+                ("X-Amund-Quota-Remaining", "quota_remaining"),
+                ("X-Amund-Quota-Reset", "quota_reset"),
             ):
                 raw = resp.headers.get(header)
                 if raw is not None:

@@ -8,7 +8,7 @@ import pytest
 
 from amund import tracing
 from amund.adapters._retrieval import build_documents
-from amund.adapters.langchain import MorseCallbackHandler
+from amund.adapters.langchain import AmundCallbackHandler
 
 
 class MockDocument:
@@ -30,7 +30,7 @@ def _retriever_span() -> dict:
 
 @pytest.mark.req("RAGQ-01")
 def test_documents_carry_rank_id_content_score_source():
-    handler = MorseCallbackHandler("rag-docs")
+    handler = AmundCallbackHandler("rag-docs")
     run_id = uuid.uuid4()
     with tracing.run("rag-docs"):
         handler.on_retriever_start(_serialized(), "q", run_id=run_id)
@@ -54,7 +54,7 @@ def test_documents_carry_rank_id_content_score_source():
 
 @pytest.mark.req("RAGQ-01")
 def test_documents_cap_chunks_and_truncate_content():
-    handler = MorseCallbackHandler("rag-cap")
+    handler = AmundCallbackHandler("rag-cap")
     run_id = uuid.uuid4()
     docs_in = [MockDocument("x" * 5000, "s")] + [
         MockDocument(f"d{i}") for i in range(14)

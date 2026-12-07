@@ -85,7 +85,7 @@ def engine():
 
 
 # ---------------------------------------------------------------------------
-# Byte-cap truncation (MORSE_MAX_FIELD_BYTES)
+# Byte-cap truncation (AMUND_MAX_FIELD_BYTES)
 # ---------------------------------------------------------------------------
 
 
@@ -120,7 +120,7 @@ class TestByteCap:
         assert json_capped(None, 100) is None
 
     def test_emit_trace_entry_caps_oversized_input_data(self, engine):
-        """A span's input_data larger than MORSE_MAX_FIELD_BYTES is
+        """A span's input_data larger than AMUND_MAX_FIELD_BYTES is
         byte-capped at attribute-set time (span_dict -> OTel attributes)."""
         trace_id = uuid.uuid4().hex
         entry = _fresh_entry(trace_id, input_data="z" * 200_000)
@@ -339,7 +339,7 @@ def test_spans_carry_the_sdk_version_on_the_instrumentation_scope(engine):
     engine.flush()
 
     scope = _spans_for(engine, trace_id)[0].instrumentation_scope
-    assert (scope.name, scope.version) == ("morse_ai", __version__)
+    assert (scope.name, scope.version) == ("amund", __version__)
 
 
 def _mk_span(span_id: str, parent: str | None, name: str, trace_id: str) -> dict:

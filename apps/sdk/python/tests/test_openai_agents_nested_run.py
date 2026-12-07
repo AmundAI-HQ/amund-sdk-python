@@ -115,7 +115,7 @@ def _run(scenario: str, import_order: str) -> dict:
         + "for k in ('span_id', 'trace_id', 'parent_span_id', 'type', 'name')} "
         + "for s in t['spans']]}))\n"
     )
-    env = {k: v for k, v in os.environ.items() if not k.startswith("MORSE_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AMUND_")}
     proc = subprocess.run(
         [sys.executable, "-c", code],
         capture_output=True,
@@ -145,14 +145,14 @@ def _assert_full_trace(result: dict, root_name: str) -> None:
 
 @pytest.mark.req("MHQ-1154")
 @pytest.mark.parametrize("import_order", ["init_first", "agents_first"])
-def test_run_sync_nested_in_morse_run_keeps_all_spans(import_order):
+def test_run_sync_nested_in_amund_run_keeps_all_spans(import_order):
     # AID-04: run("agent-x") is the amund.app label; the starting agent is the root.
     _assert_full_trace(_run("run_sync_nested", import_order), "Calc")
 
 
 @pytest.mark.req("MHQ-1154")
 @pytest.mark.parametrize("import_order", ["init_first", "agents_first"])
-def test_async_run_nested_in_morse_run_keeps_all_spans(import_order):
+def test_async_run_nested_in_amund_run_keeps_all_spans(import_order):
     # AID-04: run("agent-x") is the amund.app label; the starting agent is the root.
     _assert_full_trace(_run("run_async_nested", import_order), "Calc")
 

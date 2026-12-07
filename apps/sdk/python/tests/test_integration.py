@@ -1,11 +1,11 @@
 """
-SDK integration test — requires a live Morse backend.
+SDK integration test — requires a live Amund backend.
 
 Skip in unit-only runs:
     pytest -m "not integration"
 
 Run with:
-    MORSE_API_KEY=av_... MORSE_API_URL=http://localhost:8000 \
+    AMUND_API_KEY=av_... AMUND_API_URL=http://localhost:8000 \
     python -m pytest tests/test_integration.py -m integration -x -v
 """
 
@@ -22,8 +22,8 @@ import amund
 @pytest.mark.integration
 def test_sdk_record_appears_in_backend():
     """Integration: record() + flush() stores a run retrievable via the REST API."""
-    api_url = os.environ.get("MORSE_API_URL", "http://localhost:8000")
-    api_key = os.environ["MORSE_API_KEY"]  # KeyError = fast fail if not set
+    api_url = os.environ.get("AMUND_API_URL", "http://localhost:8000")
+    api_key = os.environ["AMUND_API_KEY"]  # KeyError = fast fail if not set
 
     agent_name = f"integration-test-agent-{int(time.time())}"
 

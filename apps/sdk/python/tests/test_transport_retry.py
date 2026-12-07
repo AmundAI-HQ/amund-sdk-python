@@ -26,8 +26,8 @@ EVENT_LIMIT_BODY = {
     "period_start": "2026-07-01T00:00:00+00:00",
     "top_sources_by_volume": [],
     "recent_spike_at": None,
-    "upgrade_url": "https://app.morsehq.dev/billing",
-    "sample_rate_url": "https://app.morsehq.dev/billing/usage/breakdown",
+    "upgrade_url": "https://app.amundai.com/billing",
+    "sample_rate_url": "https://app.amundai.com/billing/usage/breakdown",
 }
 
 RATE_LIMIT_BODY = {
@@ -227,9 +227,9 @@ class TestQuotaState:
                 json=EVENT_LIMIT_BODY,
                 headers={
                     "Retry-After": "1",
-                    "X-Morse-Quota-Limit": "5000",
-                    "X-Morse-Quota-Remaining": "0",
-                    "X-Morse-Quota-Reset": "1754006400",
+                    "X-Amund-Quota-Limit": "5000",
+                    "X-Amund-Quota-Remaining": "0",
+                    "X-Amund-Quota-Reset": "1754006400",
                 },
             )
         )
@@ -243,7 +243,7 @@ class TestQuotaState:
             assert state["limit_count"] == 5000
             assert state["plan_id"] == "free"
             assert state["period_start"] == "2026-07-01T00:00:00+00:00"
-            assert state["upgrade_url"] == "https://app.morsehq.dev/billing"
+            assert state["upgrade_url"] == "https://app.amundai.com/billing"
             assert state["quota_limit"] == 5000
             assert state["quota_remaining"] == 0
             assert state["quota_reset"] == 1754006400
@@ -337,7 +337,7 @@ class TestModuleLevelQuotaState:
     ):
         import amund
 
-        monkeypatch.delenv("MORSE_DISABLED", raising=False)
+        monkeypatch.delenv("AMUND_DISABLED", raising=False)
         amund._reset_for_testing()
         try:
             amund.init(

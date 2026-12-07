@@ -9,7 +9,7 @@ the fix, on a fake chat model (no network, no LLM keys):
   ``amund.run()``. Each request must get its own trace with every span and
   its tokens.
 - MHQ-1403: the published snippet (zero-config *plus* an explicit
-  ``MorseCallbackHandler`` in ``config``) on a tool-calling ReAct graph with
+  ``AmundCallbackHandler`` in ``config``) on a tool-calling ReAct graph with
   several model calls. Exactly one ``llm`` span per real model call.
 - MHQ-1405: a real supervisor handoff, ``Command(graph=Command.PARENT)``
   raised from inside a subgraph, must leave every span and the trace
@@ -37,7 +37,7 @@ from langgraph.types import Command  # noqa: E402
 
 from amund import tracing  # noqa: E402
 from amund.adapters import langgraph as lga  # noqa: E402
-from amund.adapters.langchain import MorseCallbackHandler  # noqa: E402
+from amund.adapters.langchain import AmundCallbackHandler  # noqa: E402
 
 
 class _ToolCallingFake(BaseChatModel):
@@ -171,8 +171,8 @@ def test_mhq1402_concurrent_fastapi_style_requests_get_separate_full_traces(
 @pytest.mark.req("SDK-09")
 @pytest.mark.parametrize("runner", ["sync", "async"])
 def test_mhq1403_published_snippet_init_plus_handler_one_llm_span_per_call(runner):
-    """init() auto-install + ``config={"callbacks": [MorseCallbackHandler()]}``."""
-    cfg = {"callbacks": [MorseCallbackHandler(agent_name="calc")]}
+    """init() auto-install + ``config={"callbacks": [AmundCallbackHandler()]}``."""
+    cfg = {"callbacks": [AmundCallbackHandler(agent_name="calc")]}
     graph = _react_graph()
     inp = {"messages": [("user", "40+2?")]}
     if runner == "sync":

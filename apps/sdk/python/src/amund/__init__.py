@@ -273,7 +273,6 @@ def init(
            NOT just the base URL — the SDK posts directly to this value.
         2. The default prod URL:
            ``https://api.amundai.com/api/v1/traces/batch``
-           (``api.morseai.dev`` stays a supported alias for the same service).
 
     `AMUND_DISABLED=1` overrides everything: init() is a no-op.
 
@@ -283,9 +282,9 @@ def init(
 
     Args:
         api_key: Your Amund API key (starts with "mhq_"). Optional —
-            if omitted, the SDK reads ``AMUND_API_KEY`` (or the legacy
-            ``MORSE_API_KEY``) from the environment. If neither gives a
-            non-empty key, init() logs one warning on the ``amund`` logger
+            if omitted, the SDK reads ``AMUND_API_KEY`` from the environment.
+            If that does not give a non-empty key, init() logs one warning on
+            the ``amund`` logger
             and the SDK stays a no-op (it never raises).
         endpoint: Optional ingestion URL override. None = env or default.
         flush_interval: Seconds between batch flushes (default: 2.0)
@@ -377,7 +376,7 @@ def init(
     )
 
 
-@absorb_errors(fingerprint="morse_ai.init")
+@absorb_errors(fingerprint="amund.init")
 def _init_impl(
     *,
     api_key: str,  # always resolved before this is called
@@ -529,7 +528,7 @@ def _maybe_enable_infra_capture() -> None:
         logger.debug("amund: queue capture setup skipped: %s", exc)
 
 
-@absorb_errors(fingerprint="morse_ai.track")
+@absorb_errors(fingerprint="amund.track")
 def track(agent_id: str, run_data: dict[str, Any]) -> None:
     """Submit a single agent run to the ingestion endpoint.
 
@@ -547,7 +546,7 @@ def track(agent_id: str, run_data: dict[str, Any]) -> None:
     _client.track(agent_id=agent_id, run_data=run_data)
 
 
-@absorb_errors(fingerprint="morse_ai.batch_track")
+@absorb_errors(fingerprint="amund.batch_track")
 def batch_track(runs: list[dict[str, Any]]) -> None:
     """Submit multiple agent runs in bulk. Silently no-ops if uninitialized."""
     if not _ensure_initialized():
@@ -556,7 +555,7 @@ def batch_track(runs: list[dict[str, Any]]) -> None:
     _client.batch_track(runs)
 
 
-@absorb_errors(fingerprint="morse_ai.record")
+@absorb_errors(fingerprint="amund.record")
 def record(
     *,
     agent: str,
@@ -596,7 +595,7 @@ def record(
     )
 
 
-@absorb_errors(fingerprint="morse_ai.log")
+@absorb_errors(fingerprint="amund.log")
 def log(
     level: str,
     message: str,
@@ -751,14 +750,14 @@ def _link_fetched(
         logger.debug("amund: get_prompt link skipped: %s", exc)
 
 
-@absorb_errors(fingerprint="morse_ai.flush")
+@absorb_errors(fingerprint="amund.flush")
 def flush() -> None:
     """Block until all queued events are sent. Silently no-ops if uninitialized."""
     if _client is not None:
         _client.flush()
 
 
-@absorb_errors(fingerprint="morse_ai.shutdown")
+@absorb_errors(fingerprint="amund.shutdown")
 def shutdown() -> None:
     """Flush and stop the background transport. Call on app exit."""
     global _client
@@ -783,7 +782,7 @@ def shutdown() -> None:
     diagnostics.drain_for_shutdown()
 
 
-@absorb_errors(fingerprint="morse_ai.quota_state")
+@absorb_errors(fingerprint="amund.quota_state")
 def quota_state() -> dict[str, Any] | None:
     """Latest ingest quota / rate-limit state observed by the SDK, or None.
 

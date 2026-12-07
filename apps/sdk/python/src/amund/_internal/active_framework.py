@@ -3,7 +3,7 @@
 Each Amund SDK adapter (anthropic, openai_agents, langgraph/langchain)
 sets the active framework when it intercepts an LLM/agent call. The
 ``TracedRun.__enter__`` reads this thread-local at trace emission time and
-stamps the framework as the ``morse_ai.framework`` resource attribute on
+stamps the framework as the ``amund.framework`` resource attribute on
 the trace envelope.
 
 This is what makes the founder's "customer code is unchanged regardless of
@@ -14,7 +14,7 @@ resource attribute, and the server uses that attribute to auto-disambiguate
 agents with the same logical name but different implementations.
 
 The thread-local sentinel value is ``None`` when no adapter is currently
-active — the SDK omits the ``morse_ai.framework`` attribute in that case
+active — the SDK omits the ``amund.framework`` attribute in that case
 (never invents a default; absence is the signal). All public functions are
 no-ops if the thread-local isn't initialized.
 """
@@ -32,7 +32,7 @@ _STATE = threading.local()
 # call is never counted twice. A ContextVar, not the thread-local above: it
 # must follow the run into the asyncio tasks it creates and must not leak to
 # unrelated coroutines on the same loop thread.
-_LLM_OWNER: ContextVar[str | None] = ContextVar("morse_ai_llm_owner", default=None)
+_LLM_OWNER: ContextVar[str | None] = ContextVar("amund_llm_owner", default=None)
 
 
 def set_llm_owner(name: str) -> Token[str | None]:
