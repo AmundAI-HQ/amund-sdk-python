@@ -24,6 +24,7 @@ MAX_RECORD_KEYS = 20
 MAX_PROMPT_REFS = 20
 MAX_PROMPT_NAME_LEN = 255
 MAX_AGENT_VERSION_LEN = 128
+MAX_PROCESS_ID_LEN = 128
 
 _PROMPT_VERSION_STR = re.compile(r"^v?(\d{1,9})$", re.IGNORECASE)
 _prompt_version_warned = False
@@ -119,6 +120,20 @@ def clean_agent_version(value: Any) -> str | None:
         return text[:MAX_AGENT_VERSION_LEN] or None
     except Exception as exc:  # noqa: BLE001
         logger.debug("amund: agent_version dropped: %s", exc)
+        return None
+
+
+def clean_process_id(value: Any) -> str | None:
+    """Strip and truncate (to 128) a business process id; None if empty/invalid."""
+    try:
+        if value is None or isinstance(value, bool):
+            return None
+        if not isinstance(value, (str, int)):
+            return None
+        text = str(value).strip()
+        return text[:MAX_PROCESS_ID_LEN] or None
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("amund: process_id dropped: %s", exc)
         return None
 
 

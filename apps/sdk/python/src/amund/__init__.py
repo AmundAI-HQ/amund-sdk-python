@@ -41,6 +41,8 @@ host application.
 
 import logging
 import threading
+from collections.abc import Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from amund._internal import auto_detect, env
@@ -49,6 +51,13 @@ from amund._internal.harness import compute_harness_hash
 from amund._internal.redaction import RedactionConfig
 from amund._version import __version__
 from amund.client import _Client
+from amund.outcomes import (
+    DEFAULT_OUTCOME_SOURCE,
+    DEFAULT_OUTCOME_TIMEOUT_SECONDS,
+    MAX_OUTCOME_EVENTS_PER_BATCH,
+    derive_rest_base_url,
+    send_record_outcomes_by_key,
+)
 from amund.prompts import (  # noqa: E402
     Prompt,
     PromptAccessError,
@@ -60,7 +69,16 @@ from amund.prompts import (  # noqa: E402
     fetch_prompt_cached,
     peek_cached_prompt,
 )
-from amund.propagation import extract_traceparent, inject_traceparent
+from amund.propagation import (
+    BAGGAGE_PROCESS_ID_KEY,
+    BAGGAGE_RECORD_KEY_PREFIX,
+    W3C_BAGGAGE_HEADER,
+    W3C_TRACEPARENT_HEADER,
+    extract_process_baggage,
+    extract_traceparent,
+    inject_process_baggage,
+    inject_traceparent,
+)
 from amund.record import RunRecord
 from amund.tracing import (
     _set_agent_version,
@@ -73,6 +91,7 @@ from amund.tracing import (
     run,
     set_context,
     set_outcome,
+    set_process_id,
     set_prompt,
     span,
     trace_agent,
@@ -87,6 +106,11 @@ __all__ = [
     "track",
     "batch_track",
     "record",
+    "record_outcome_by_key",
+    "derive_rest_base_url",
+    "MAX_OUTCOME_EVENTS_PER_BATCH",
+    "DEFAULT_OUTCOME_SOURCE",
+    "DEFAULT_OUTCOME_TIMEOUT_SECONDS",
     "log",
     "get_prompt",
     "configure_prompt_cache",
@@ -106,10 +130,17 @@ __all__ = [
     "set_context",
     "set_outcome",
     "link_record",
+    "set_process_id",
     "set_prompt",
-    # W3C trace context propagation
+    # W3C trace context & opt-in process baggage propagation
+    "W3C_TRACEPARENT_HEADER",
+    "W3C_BAGGAGE_HEADER",
+    "BAGGAGE_PROCESS_ID_KEY",
+    "BAGGAGE_RECORD_KEY_PREFIX",
     "inject_traceparent",
     "extract_traceparent",
+    "inject_process_baggage",
+    "extract_process_baggage",
     # Public types (the class itself is private — only the data shape is exported)
     "RunRecord",
 ]
@@ -592,6 +623,102 @@ def record(
         error_message=error_message,
         metadata=metadata,
         status=status,
+    )
+
+
+@absorb_errors(fingerprint="amund.record_outcome_by_key")
+def record_outcome_by_key(
+    events: Sequence[Mapping[str, Any]] | Mapping[str, Any] | None = None,
+    *,
+    key_type: str | None = None,
+    key_value: str | int | None = None,
+    success: bool | None = None,
+    outcome: str | None = None,
+    occurred_at: str | datetime | None = None,
+    event_id: str | None = None,
+    state: Mapping[str, Any] | None = None,
+    source: str = DEFAULT_OUTCOME_SOURCE,
+    dry_run: bool = False,
+    api_key: str | None = None,
+    endpoint: str | None = None,
+    timeout: float = DEFAULT_OUTCOME_TIMEOUT_SECONDS,
+) -> dict[str, Any] | None:
+    """Report business outcome(s) asynchronously against a record key
+    (``POST /api/v1/outcomes/by-key``).
+
+    Accepts either a single event (via keyword arguments or a single mapping) or
+    a sequence of event mappings (automatically chunked to at most 100 events
+    per request). Every event carries ``source="sdk_by_key"`` by default so
+    audit trails distinguish SDK by-key reports from external webhooks.
+
+    Resolves ``api_key`` from ``api_key``, ``init(api_key=...)``, or
+    ``AMUND_API_KEY``, and derives the REST base URL from ``endpoint``,
+    ``init(endpoint=...)``, or ``AMUND_ENDPOINT`` (handling bare origins and
+    full ``/traces/batch`` or ``/v1/traces`` ingest URLs).
+
+    Non-invasive: returns ``None`` (never raises) when ``AMUND_DISABLED`` is
+    set, no API key is configured, or the request fails. Mirrors TypeScript's
+    ``amund.recordOutcomeByKey()``.
+    """
+    if env.is_disabled():
+        return None
+    resolved_key = (
+        api_key
+        or (getattr(_client, "_api_key", None) if _client is not None else None)
+        or env.get_api_key()
+    )
+    if not resolved_key:
+        _warn_no_api_key(explicit=api_key is not None)
+        return None
+
+    resolved_endpoint = (
+        endpoint
+        or (_client.endpoint if _client is not None else None)
+        or env.get("ENDPOINT").strip()
+        or env.DEFAULT_ENDPOINT
+    )
+
+    if isinstance(events, Mapping):
+        return send_record_outcomes_by_key(
+            endpoint=resolved_endpoint,
+            api_key=resolved_key,
+            single_event=events,
+            dry_run=dry_run,
+            timeout=timeout,
+            default_source=source,
+        )
+    if events is not None:
+        return send_record_outcomes_by_key(
+            endpoint=resolved_endpoint,
+            api_key=resolved_key,
+            events=events,
+            dry_run=dry_run,
+            timeout=timeout,
+            default_source=source,
+        )
+
+    single: dict[str, Any] = {
+        "key_type": key_type,
+        "key_value": key_value,
+        "source": source,
+    }
+    if success is not None:
+        single["success"] = success
+    if outcome is not None:
+        single["outcome"] = outcome
+    if occurred_at is not None:
+        single["occurred_at"] = occurred_at
+    if event_id is not None:
+        single["event_id"] = event_id
+    if state is not None:
+        single["state"] = state
+    return send_record_outcomes_by_key(
+        endpoint=resolved_endpoint,
+        api_key=resolved_key,
+        single_event=single,
+        dry_run=dry_run,
+        timeout=timeout,
+        default_source=source,
     )
 
 

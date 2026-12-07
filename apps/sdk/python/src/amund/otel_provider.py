@@ -896,6 +896,9 @@ def _span_dict_to_otel_attributes(
         if record_keys:
             for key_type, key_value in record_keys.items():
                 attrs[f"amund.record_key.{key_type}"] = str(key_value)
+        process_id = trace_dict.get("process_id")
+        if process_id:
+            attrs["amund.process_id"] = str(process_id)
         agent_version = trace_dict.get("agent_version")
         if agent_version:
             attrs["amund.agent_version"] = str(agent_version)
