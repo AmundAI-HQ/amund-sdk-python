@@ -17,7 +17,7 @@ from amund._internal.redaction import RedactionConfig
 from amund._internal.span_ids import otel_span_id_for
 from amund.adapters import anthropic as av_anthropic
 from amund.adapters import openai as av_openai
-from amund.adapters.langchain import MorseCallbackHandler
+from amund.adapters.langchain import AmundCallbackHandler
 from amund.otel_provider import get_engine
 
 pytestmark = pytest.mark.req("MHQ-1880")
@@ -46,7 +46,7 @@ def engine():
 
 @pytest.fixture(autouse=True)
 def _clean(monkeypatch):
-    monkeypatch.delenv("MORSE_PROPAGATE_TRACE_CONTEXT", raising=False)
+    monkeypatch.delenv("AMUND_PROPAGATE_TRACE_CONTEXT", raising=False)
     tracing._active_trace.set(None)
     yield
     tracing._active_trace.set(None)
@@ -281,7 +281,7 @@ def test_langchain_handler_llm_span_is_the_header_target_and_only_llm_span(engin
     no second llm span is recorded."""
     inner = _Messages()
     patched = av_anthropic._wrap_create(lambda self, **kw: self.create(**kw))
-    handler = MorseCallbackHandler("lc-agent")
+    handler = AmundCallbackHandler("lc-agent")
     run_id = uuid.uuid4()
     with tracing.run("lc-agent"):
         trace_id = tracing.get_active_trace().trace_id
@@ -356,7 +356,7 @@ def test_other_caller_headers_kept_and_original_dict_untouched(engine):
 
 @pytest.mark.parametrize("value", ["false", "0", "FALSE"])
 def test_env_opt_out_sends_no_header(engine, monkeypatch, value):
-    monkeypatch.setenv("MORSE_PROPAGATE_TRACE_CONTEXT", value)
+    monkeypatch.setenv("AMUND_PROPAGATE_TRACE_CONTEXT", value)
     client = av_anthropic.wrap(_Client())
     with tracing.run("agent"):
         client.messages.create(model="m", messages=[])

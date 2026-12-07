@@ -2,7 +2,7 @@
 
 Verifies the SDK side of Gap A from the Phase 12.5 plan:
 
-- ``MorseHandler`` captures stdlib logger calls inside an
+- ``AmundHandler`` captures stdlib logger calls inside an
   ``amund.run()`` context and enqueues a log payload with the active
   ``trace_id`` + ``span_id``.
 - The handler still emits (with ``trace_id=None``) when no trace is active.
@@ -24,7 +24,7 @@ from typing import Any
 import pytest
 
 import amund
-from amund.logging import MorseHandler, structlog_processor
+from amund.logging import AmundHandler, structlog_processor
 
 
 class _FakeTransport:
@@ -97,7 +97,7 @@ def isolated_logger() -> stdlib_logging.Logger:
     return log
 
 
-class TestMorseHandlerInsideTrace:
+class TestAmundHandlerInsideTrace:
     """Handler under an active ``amund.run()`` context."""
 
     def test_captures_log_inside_trace_with_matching_trace_id(
@@ -105,7 +105,7 @@ class TestMorseHandlerInsideTrace:
         fake_transport: _FakeTransport,
         isolated_logger: stdlib_logging.Logger,
     ) -> None:
-        handler = MorseHandler()
+        handler = AmundHandler()
         isolated_logger.addHandler(handler)
 
         with amund.run("test-agent") as ctx:
@@ -130,7 +130,7 @@ class TestMorseHandlerInsideTrace:
         isolated_logger: stdlib_logging.Logger,
     ) -> None:
         """WARNING maps to WARN; ERROR / CRITICAL pass through unchanged."""
-        isolated_logger.addHandler(MorseHandler())
+        isolated_logger.addHandler(AmundHandler())
 
         with amund.run("severity-agent"):
             isolated_logger.warning("careful")
@@ -146,7 +146,7 @@ class TestMorseHandlerInsideTrace:
         fake_transport: _FakeTransport,
         isolated_logger: stdlib_logging.Logger,
     ) -> None:
-        isolated_logger.addHandler(MorseHandler())
+        isolated_logger.addHandler(AmundHandler())
         with amund.run("attr-agent"):
             isolated_logger.info("with attrs")
 
@@ -161,7 +161,7 @@ class TestMorseHandlerInsideTrace:
         fake_transport: _FakeTransport,
         isolated_logger: stdlib_logging.Logger,
     ) -> None:
-        isolated_logger.addHandler(MorseHandler(service_name="api-prod"))
+        isolated_logger.addHandler(AmundHandler(service_name="api-prod"))
         with amund.run("svc-agent"):
             isolated_logger.info("service-tagged")
 
@@ -170,7 +170,7 @@ class TestMorseHandlerInsideTrace:
         assert record["service_name"] == "api-prod"
 
 
-class TestMorseHandlerOutsideTrace:
+class TestAmundHandlerOutsideTrace:
     """Handler with no active trace context."""
 
     def test_emits_with_null_trace_id_no_crash(
@@ -178,7 +178,7 @@ class TestMorseHandlerOutsideTrace:
         fake_transport: _FakeTransport,
         isolated_logger: stdlib_logging.Logger,
     ) -> None:
-        isolated_logger.addHandler(MorseHandler())
+        isolated_logger.addHandler(AmundHandler())
         isolated_logger.info("outside any trace")
 
         log_events = [e for e in fake_transport.events if "logs" in e]
@@ -191,7 +191,7 @@ class TestMorseHandlerOutsideTrace:
         assert record["span_id"] is None
 
 
-class TestMorseHandlerErrorAbsorption:
+class TestAmundHandlerErrorAbsorption:
     """Non-invasive guarantee: transport errors never propagate to the caller."""
 
     def test_transport_exception_does_not_propagate(
@@ -212,7 +212,7 @@ class TestMorseHandlerErrorAbsorption:
         monkeypatch.setattr(amund._client, "_transport", explosive)
         _set_transport(explosive)
 
-        handler = MorseHandler()
+        handler = AmundHandler()
         isolated_logger.addHandler(handler)
 
         try:
@@ -234,10 +234,10 @@ class TestMorseHandlerErrorAbsorption:
         without auto-init kicking in.
         """
         amund._reset_for_testing()
-        monkeypatch.delenv("MORSE_API_KEY", raising=False)
-        monkeypatch.setenv("MORSE_DISABLED", "1")
+        monkeypatch.delenv("AMUND_API_KEY", raising=False)
+        monkeypatch.setenv("AMUND_DISABLED", "1")
         try:
-            isolated_logger.addHandler(MorseHandler())
+            isolated_logger.addHandler(AmundHandler())
             # No init() called. logger.info() must return normally.
             isolated_logger.info("uninitialized — no-op")
         finally:

@@ -2,7 +2,7 @@
 
 ``wrap(client)`` is the RECOMMENDED public entry point — mirroring the
 TypeScript SDK's ``wrapAnthropic(client, options)``. It returns a
-delegating wrapper that intercepts ``messages.create`` to emit Morse
+delegating wrapper that intercepts ``messages.create`` to emit Amund
 spans while leaving every other attribute of the client untouched.
 
 These tests use a hand-rolled fake Anthropic client to avoid pulling in

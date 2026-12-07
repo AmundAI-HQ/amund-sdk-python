@@ -1,5 +1,5 @@
 {
-  "name": "morse",
+  "name": "amund-sdk-python",
   "private": true,
   "packageManager": "pnpm@9.15.4",
   "scripts": {

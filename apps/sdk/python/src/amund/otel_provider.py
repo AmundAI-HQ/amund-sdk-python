@@ -96,7 +96,7 @@ from amund._version import __version__
 
 logger = logging.getLogger("amund")
 
-_INSTRUMENTATION_NAME = "morse_ai"
+_INSTRUMENTATION_NAME = "amund"
 DEFAULT_MAX_FIELD_BYTES = 65536
 TRUNCATION_MARKER = "…[truncated]"
 
@@ -685,7 +685,7 @@ class _OtelEngine:
                     self.provider.shutdown()
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("amund: TracerProvider.shutdown swallowed: %s", exc)
-                    _report(exc, "morse_ai.otel_provider.00")
+                    _report(exc, "amund.otel_provider.00")
                 self.provider = None
                 self.tracer = None
                 self.exporter = None
@@ -726,7 +726,7 @@ class _OtelEngine:
                 provider.force_flush(timeout_millis=int(timeout_seconds * 1000))
             except Exception as exc:  # noqa: BLE001
                 logger.debug("amund: TracerProvider.force_flush swallowed: %s", exc)
-                _report(exc, "morse_ai.otel_provider.01")
+                _report(exc, "amund.otel_provider.01")
 
     def resolve_sampled(self, trace_id_int: int) -> bool:
         """Run the root sampler directly for a trace id with no real parent.
@@ -871,8 +871,8 @@ def _span_dict_to_otel_attributes(
         trace_md = trace_dict.get("metadata") or {}
         if trace_md.get("identity_source"):
             attrs["amund.identity_source"] = str(trace_md["identity_source"])
-        if trace_md.get("morse_app"):
-            attrs["amund.app"] = str(trace_md["morse_app"])
+        if trace_md.get("amund_app"):
+            attrs["amund.app"] = str(trace_md["amund_app"])
         thread_id = trace_dict.get("thread_id")
         if thread_id is not None:
             attrs["amund.thread_id"] = str(thread_id)
@@ -901,7 +901,7 @@ def _span_dict_to_otel_attributes(
             attrs["amund.agent_version"] = str(agent_version)
         # H2-C5 harness-telemetry v1: exact ``amund.harness.*`` keys, root
         # span only, each present only when the (already validated) trace
-        # field is. No ``morse.harness.*`` alias exists by contract.
+        # field is. No other harness key prefix exists by contract.
         harness_hash = trace_dict.get("harness_hash")
         if harness_hash:
             attrs["amund.harness.hash"] = str(harness_hash)
@@ -920,10 +920,10 @@ def _span_dict_to_otel_attributes(
         harness_role = trace_dict.get("harness_run_role")
         if harness_role:
             attrs["amund.harness.run_role"] = str(harness_role)
-        framework = resource_dict.get("morse_ai.framework")
+        framework = resource_dict.get("amund.framework")
         if framework:
             attrs["amund.framework"] = framework
-        source = resource_dict.get("morse_ai.source")
+        source = resource_dict.get("amund.source")
         if source:
             attrs["amund.source"] = source
 
@@ -1091,7 +1091,7 @@ def emit_trace_entry(entry: dict[str, Any]) -> None:
             otel_span.end(end_time=end_ns)
         except Exception as exc:  # noqa: BLE001 — never break the host app
             logger.debug("amund: OTel span emission swallowed error: %s", exc)
-            _report(exc, "morse_ai.otel_provider.02")
+            _report(exc, "amund.otel_provider.02")
         finally:
             engine.id_generator.stage(None)
 

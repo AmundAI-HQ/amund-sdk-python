@@ -385,8 +385,8 @@ _ID_TOKEN = re.compile(
     r"|(?=[0-9a-fA-F]*[a-fA-F])(?=[0-9a-fA-F]*[0-9])[0-9a-fA-F]{16,64}"
     r")(?![0-9A-Za-z])(?![\w.+\-]*@)(?!\.[A-Za-z]{2,})"
 )
-_ID_PLACEHOLDER = "\ue000morse-id-{}\ue000"
-_ID_PLACEHOLDER_RE = re.compile("\ue000morse-id-(\\d+)\ue000")
+_ID_PLACEHOLDER = "\ue000amund-id-{}\ue000"
+_ID_PLACEHOLDER_RE = re.compile("\ue000amund-id-(\\d+)\ue000")
 
 
 def _shield_ids(s: str) -> tuple[str, list[str]]:

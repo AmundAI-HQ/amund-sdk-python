@@ -42,7 +42,7 @@ class Detonator:
 
 @pytest.fixture(autouse=True)
 def _reset(monkeypatch):
-    # Deliberately NO MORSE_API_KEY / MORSE_ENDPOINT: with no resolvable
+    # Deliberately NO AMUND_API_KEY / AMUND_ENDPOINT: with no resolvable
     # target the diagnostics sender is never built, so these tests never start
     # its thread. That matters beyond tidiness — `_reset_for_testing()` sets
     # `_sender = None` but cannot join the thread, which is parked in a 5s
@@ -52,7 +52,7 @@ def _reset(monkeypatch):
     #
     # Nothing here needs transmission: `report()` still runs, and these tests
     # are about what coercion does, not where the report lands.
-    for var in ("MORSE_API_KEY", "MORSE_ENDPOINT"):
+    for var in ("AMUND_API_KEY", "AMUND_ENDPOINT"):
         monkeypatch.delenv(var, raising=False)
     diagnostics._reset_for_testing()
     amund._reset_for_testing()

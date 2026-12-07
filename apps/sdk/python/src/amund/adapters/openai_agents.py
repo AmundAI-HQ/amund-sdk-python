@@ -28,7 +28,7 @@ Spans emitted per `Runner.run(...)`:
   The target agent gets its own child `agent` span; subsequent LLM spans carry
   it as their `agent_name` metadata.
 
-Idempotency: install() sets `_morse_ai_installed = True` on the `agents`
+Idempotency: install() sets `_amund_installed = True` on the `agents`
 module so repeated calls (e.g., from `amund.init()`) are safe no-ops.
 
 Wrapped under `@absorb_errors` — installation/runtime failures are reported
@@ -68,12 +68,12 @@ from amund.tracing import (
 
 # AGE-240: framework auto-discovery tag emitted via the thread-local set
 # around every intercepted ``Runner.run*``. Read at trace emission time by
-# ``TracedRun`` to stamp ``resource["morse_ai.framework"]``.
+# ``TracedRun`` to stamp ``resource["amund.framework"]``.
 _FRAMEWORK_NAME = "openai-agents"
 
 logger = logging.getLogger("amund")
 
-_INSTALL_FLAG = "_morse_ai_installed"
+_INSTALL_FLAG = "_amund_installed"
 
 # Cached references to the originals so uninstall() can restore them.
 _original_run = None
@@ -92,7 +92,7 @@ _original_output_guardrail_run = None
 # `asyncio.gather`, which copies the context per task, so each concurrent check
 # sees only its own span.
 _guardrail_span: ContextVar[SpanData | None] = ContextVar(
-    "morse_ai_guardrail_span", default=None
+    "amund_guardrail_span", default=None
 )
 
 # Internal mapping of Session id() -> stable session id string. The OpenAI
@@ -285,7 +285,7 @@ _TOOL_TIMEOUT_RE = ("Tool '", "' timed out after ")
 # (formatted error string, exception class name) of the most recent default
 # tool-error formatting in this context — see ``_install_tool_error_patch``.
 _tool_error: ContextVar[tuple[str, str | None, str] | None] = ContextVar(
-    "morse_ai_openai_agents_tool_error", default=None
+    "amund_openai_agents_tool_error", default=None
 )
 _original_default_tool_error_function = None
 
@@ -431,7 +431,7 @@ def _build_av_run_hooks() -> Any:
     """
     from agents.lifecycle import RunHooks
 
-    class _MorseRunHooks(RunHooks):
+    class _AmundRunHooks(RunHooks):
         """Lifecycle hooks that emit Amund spans for OpenAI Agents runs.
 
         One instance is created per `Runner.run()` call. The instance keeps
@@ -720,7 +720,7 @@ def _build_av_run_hooks() -> Any:
                 logger.debug("amund: on_tool_end swallowed: %s", exc)
             await self._maybe_call_user("on_tool_end", context, agent, tool, result)
 
-    return _MorseRunHooks
+    return _AmundRunHooks
 
 
 def _merge_hooks(
@@ -1132,7 +1132,7 @@ def is_installed() -> bool:
     return getattr(agents, _INSTALL_FLAG, False)
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.openai_agents.install")
+@absorb_errors(fingerprint="amund.adapters.openai_agents.install")
 def install() -> bool:
     """Monkey-patch the OpenAI Agents `Runner` class to emit Amund spans.
 
@@ -1203,7 +1203,7 @@ def install() -> bool:
     return True
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.openai_agents.uninstall")
+@absorb_errors(fingerprint="amund.adapters.openai_agents.uninstall")
 def uninstall() -> None:
     """Restore original Runner methods. Idempotent."""
     global _original_run, _original_run_sync, _original_run_streamed

@@ -2,12 +2,9 @@
 
 Verdict-first performance intelligence for production AI agents.
 
-> **Renamed from `morse-ai`.** Morse is now Amund. The package is `amund`
-> (`pip install amund`, `import amund`). Existing installs keep working: the
-> `morse-ai` package is now a thin shim that installs `amund` and keeps
-> `import morse_ai` working as an alias (with a `DeprecationWarning`), and
-> every `MORSE_*` environment variable is still read. See
-> [Migrating from morse-ai](#migrating-from-morse-ai).
+> **Upgrading from 0.9.x?** 0.10.0 is a breaking release: every public class,
+> environment variable and wire name now uses the Amund name, with no aliases.
+> See [Upgrading to 0.10.0](#upgrading-to-0100).
 
 **Requires Python 3.11 or newer.** On Python 3.10 or older, `pip install amund` fails with
 "No matching distribution found"; only `pip install -v amund` shows the real reason
@@ -94,7 +91,7 @@ spans over OTLP by default — see [Transport](#transport) below.
 
 ```bash
 pip install "amund[anthropic]"
-export AMUND_API_KEY=mhq_xxxxx   # MORSE_API_KEY still works
+export AMUND_API_KEY=mhq_xxxxx
 # your existing anthropic / openai / openai-agents / langgraph /
 # claude-agent-sdk code is now traced — no amund.wrap() calls anywhere
 ```
@@ -113,7 +110,7 @@ non-OpenAI providers are not covered: send those over OTLP. Opt out entirely wit
 `AMUND_DISABLE_AUTO_DETECT=1`; you can still call any adapter's
 `install()`/`wrap()` directly.
 
-The plain LangChain adapter (`MorseCallbackHandler`, for chains
+The plain LangChain adapter (`AmundCallbackHandler`, for chains
 outside a LangGraph graph) is **not** auto-installed — pass it via
 `callbacks=[...]` explicitly (see below).
 
@@ -191,12 +188,12 @@ customer hook; failed tools carry the tool's error text).
 
 ### Plain LangChain (chains, LLMs, tools, retrievers)
 
-Not auto-installed — attach `MorseCallbackHandler` via `callbacks`:
+Not auto-installed — attach `AmundCallbackHandler` via `callbacks`:
 
 ```python
-from amund.adapters.langchain import MorseCallbackHandler
+from amund.adapters.langchain import AmundCallbackHandler
 
-handler = MorseCallbackHandler("my-agent")
+handler = AmundCallbackHandler("my-agent")
 chain = SomeChain(..., callbacks=[handler])
 ```
 
@@ -303,10 +300,10 @@ hot path.
 ```python
 import logging
 import amund
-from amund.logging import MorseHandler
+from amund.logging import AmundHandler
 
 amund.init(api_key="mhq_xxxxx")  # pragma: allowlist secret
-logging.basicConfig(level=logging.INFO, handlers=[MorseHandler()])
+logging.basicConfig(level=logging.INFO, handlers=[AmundHandler()])
 ```
 
 ### `structlog`
@@ -342,9 +339,8 @@ optional extra — every install speaks OTLP. `track()`/`batch_track()`
 are a lower-level, non-trace-shaped escape hatch of their own — prefer
 `record()`.
 
-Spans go to the Amund API at `https://api.amundai.com` by default. `https://api.morseai.dev`
-remains a supported alias for the same service. Set `AMUND_ENDPOINT` (or `init(endpoint=...)`)
-to send elsewhere; the legacy `MORSE_ENDPOINT` name is still read.
+Spans go to the Amund API at `https://api.amundai.com` by default. Set `AMUND_ENDPOINT`
+(or `init(endpoint=...)`) to send elsewhere.
 
 ## PII Redaction
 
@@ -403,37 +399,10 @@ other metadata are never redacted.
 ### Span attribute keys
 
 Every OTLP span and resource attribute the SDK emits is under the `amund.*`
-namespace, with the same suffix the `morse.*` key had. Only `amund.*` is sent
-(no double emission); the server reads `amund.*` first and falls back to
-`morse.*`, so older SDK versions keep working. `amund.harness.*` is unchanged.
-
-| Old key (`morse.*`)                     | New key (`amund.*`)          |
-| --------------------------------------- | ---------------------------- |
-| `morse.span_type`                       | `amund.span_type`            |
-| `morse.cost_usd`                        | `amund.cost_usd`             |
-| `morse.input_data`                      | `amund.input_data`           |
-| `morse.output_data`                     | `amund.output_data`          |
-| `morse.context_segments`                | `amund.context_segments`     |
-| `morse.metadata.<key>`                  | `amund.metadata.<key>`       |
-| `morse.agent`                           | `amund.agent`                |
-| `morse.agent_version`                   | `amund.agent_version`        |
-| `morse.identity_source`                 | `amund.identity_source`      |
-| `morse.app`                             | `amund.app`                  |
-| `morse.thread_id`                       | `amund.thread_id`            |
-| `morse.user_id`                         | `amund.user_id`              |
-| `morse.user_metadata`                   | `amund.user_metadata`        |
-| `morse.outcome.success`                 | `amund.outcome.success`      |
-| `morse.outcome.label`                   | `amund.outcome.label`        |
-| `morse.record_key.<type>`               | `amund.record_key.<type>`    |
-| `morse.framework`                       | `amund.framework`            |
-| `morse.source`                          | `amund.source`               |
-| `morse.prompt.name`                     | `amund.prompt.name`          |
-| `morse.prompt.version`                  | `amund.prompt.version`       |
-| `morse.prompt.link_source`              | `amund.prompt.link_source`   |
-| `morse.exception_type`                  | `amund.exception_type`       |
-| `morse.error_message`                   | `amund.error_message`        |
-| `morse.sdk.version` (resource)          | `amund.sdk.version`          |
-| `morse.process.service_name` (resource) | `amund.process.service_name` |
+namespace (for example `amund.span_type`, `amund.cost_usd`, `amund.agent`,
+`amund.outcome.success`, `amund.framework`, `amund.source`, and the resource
+attribute `amund.sdk.version`). The keys older SDK versions used, and the new
+key for each, are listed in the [CHANGELOG](CHANGELOG.md) (0.9.1 and 0.10.0).
 
 ## Docs
 
@@ -444,31 +413,27 @@ This README stays a quickstart.
 ## Naming
 
 The PyPI project and the import name are both `amund`. The npm package for
-the TypeScript SDK is `@amundai/sdk` (the old `@morsehq-dev/sdk` name still
-installs as a compatibility shim).
+the TypeScript SDK is `@amundai/sdk`.
 
-## Migrating from morse-ai
+## Upgrading to 0.10.0
 
-Nothing breaks if you change nothing: `pip install morse-ai` now installs the
-same version of `amund` plus a `morse_ai` alias package. `import morse_ai`,
-`from morse_ai.adapters.openai import ...` and `mock.patch("morse_ai....")`
-all resolve to the very same `amund` module objects, so singletons and
-`isinstance` checks are shared. Importing `morse_ai` emits a
-`DeprecationWarning`. To move over:
+0.10.0 finishes the move to the Amund name. It is a clean break: the old names
+are gone, not deprecated.
 
 ```bash
-pip uninstall morse-ai
-pip install amund              # same extras: "amund[anthropic]" etc.
+pip install --upgrade "amund>=0.10.0"   # same extras: "amund[anthropic]" etc.
 ```
 
-- Replace `import morse_ai` / `from morse_ai...` with `import amund` /
-  `from amund...`.
-- Environment variables are now `AMUND_*` (`AMUND_API_KEY`,
-  `AMUND_ENDPOINT`, `AMUND_DISABLED`, ...). Every `MORSE_*` name is still
-  read; when both are set, the `AMUND_` value wins.
-- The SDK's own logger is now `amund` (was `morse_ai`). If you configured it
-  by name, e.g. `logging.getLogger("morse_ai").setLevel(...)` or a
-  `dictConfig` `loggers` entry, rename it to `amund`.
-- Nothing changes on the wire for the rename itself: headers and the default
-  endpoint are the same. Span attribute keys moved from `morse.*` to `amund.*`
-  in a later change; see [Span attribute keys](#span-attribute-keys).
+- Rename the public classes: `AmundCallbackHandler`
+  (`amund.adapters.langchain`), `AmundHandler` (`amund.logging`) and
+  `AmundClient` (`amund.client`).
+- Set `AMUND_*` environment variables (`AMUND_API_KEY`, `AMUND_ENDPOINT`,
+  `AMUND_DISABLED`, ...). Variables with the old prefix are no longer read: a
+  deployment that sets only those runs with the SDK switched off.
+- Send to `https://api.amundai.com` (the default) or your own
+  `AMUND_ENDPOINT`. The old alias host is no longer built in.
+- The SDK sends only Amund wire names (`amund.*` attributes, `X-Amund-*`
+  headers, User-Agent `amund-python/<version>`, instrumentation scope `amund`).
+  If you read the SDK's spans or logs yourself, switch to these names.
+
+The [CHANGELOG](CHANGELOG.md) lists every old and new name.

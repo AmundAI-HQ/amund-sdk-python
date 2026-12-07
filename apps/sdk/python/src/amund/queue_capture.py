@@ -220,12 +220,12 @@ def _connect_celery_consumer() -> None:
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: celery consumer close skipped: %s", exc)
 
-    task_prerun.connect(_prerun, weak=False, dispatch_uid="morse_ai_queue_prerun")
-    task_postrun.connect(_postrun, weak=False, dispatch_uid="morse_ai_queue_postrun")
+    task_prerun.connect(_prerun, weak=False, dispatch_uid="amund_queue_prerun")
+    task_postrun.connect(_postrun, weak=False, dispatch_uid="amund_queue_postrun")
 
     def _disconnect() -> None:
-        task_prerun.disconnect(dispatch_uid="morse_ai_queue_prerun")
-        task_postrun.disconnect(dispatch_uid="morse_ai_queue_postrun")
+        task_prerun.disconnect(dispatch_uid="amund_queue_prerun")
+        task_postrun.disconnect(dispatch_uid="amund_queue_postrun")
         _celery_runs.clear()
 
     _restores["celery_signals"] = _disconnect

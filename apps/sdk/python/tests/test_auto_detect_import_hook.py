@@ -18,11 +18,11 @@ def _run(code: str) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env.update(
         {
-            "MORSE_API_KEY": "av_test_import_hook",  # pragma: allowlist secret
-            "MORSE_ENDPOINT": "http://127.0.0.1:9/api/v1/traces/batch",
+            "AMUND_API_KEY": "av_test_import_hook",  # pragma: allowlist secret
+            "AMUND_ENDPOINT": "http://127.0.0.1:9/api/v1/traces/batch",
         }
     )
-    env.pop("MORSE_DISABLE_AUTO_DETECT", None)
+    env.pop("AMUND_DISABLE_AUTO_DETECT", None)
     return subprocess.run(
         [sys.executable, "-c", textwrap.dedent(code)],
         capture_output=True,
@@ -68,7 +68,7 @@ def test_langgraph_adapter_installs_inside_the_import_from_two_threads() -> None
             from langgraph.graph import StateGraph  # noqa: F401
             import langgraph
             installed_at_return["graph"] = bool(
-                getattr(langgraph, "_morse_ai_installed", False)
+                getattr(langgraph, "_amund_installed", False)
             )
 
         def import_core():
@@ -106,7 +106,7 @@ def test_langgraph_imported_before_init_installs_immediately() -> None:
         from langgraph.graph import StateGraph  # noqa: F401
         import langgraph, amund
         amund.init()
-        print("INSTALLED", getattr(langgraph, "_morse_ai_installed", False))
+        print("INSTALLED", getattr(langgraph, "_amund_installed", False))
         """
     )
     assert proc.returncode == 0, proc.stderr
@@ -115,7 +115,7 @@ def test_langgraph_imported_before_init_installs_immediately() -> None:
 
 @pytest.mark.req("MHQ-1506")
 def test_zero_code_setup_patches_raw_openai_imported_after_init() -> None:
-    """``MORSE_API_KEY`` + ``init()`` now covers a raw OpenAI client."""
+    """``AMUND_API_KEY`` + ``init()`` now covers a raw OpenAI client."""
     proc = _run(
         """
         import amund
@@ -123,7 +123,7 @@ def test_zero_code_setup_patches_raw_openai_imported_after_init() -> None:
         import openai
         from openai.resources.chat.completions import Completions
         from openai.resources.responses import Responses
-        print("INSTALLED", getattr(openai, "_morse_ai_installed", False))
+        print("INSTALLED", getattr(openai, "_amund_installed", False))
         print("CHAT", hasattr(Completions.create, "__wrapped__"))
         print("RESPONSES", hasattr(Responses.create, "__wrapped__"))
         """
@@ -145,7 +145,7 @@ def test_zero_code_setup_routes_strands(before_init: bool) -> None:
         + "import amund\namund.init()\n"
         + ("" if before_init else imp)
         + "from strands.telemetry.tracer import get_tracer\n"
-        + 'print("INSTALLED", getattr(strands, "_morse_ai_installed", False))\n'
+        + 'print("INSTALLED", getattr(strands, "_amund_installed", False))\n'
         + 'print("ROUTED", type(get_tracer().tracer).__name__)\n'
     )
     assert proc.returncode == 0, proc.stderr
@@ -164,7 +164,7 @@ def test_zero_code_setup_patches_google_genai(before_init: bool) -> None:
         + "import amund\namund.init()\n"
         + ("" if before_init else imp)
         + "from google.genai.models import AsyncModels, Models\n"
-        + 'print("INSTALLED", getattr(genai, "_morse_ai_installed", False))\n'
+        + 'print("INSTALLED", getattr(genai, "_amund_installed", False))\n'
         + 'print("SYNC", hasattr(Models._generate_content, "__wrapped__"))\n'
         + "stream = AsyncModels._generate_content_stream\n"
         + 'print("ASYNC", hasattr(stream, "__wrapped__"))\n'

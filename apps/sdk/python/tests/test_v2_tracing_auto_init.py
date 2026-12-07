@@ -31,8 +31,8 @@ def teardown_function() -> None:
 
 
 def test_run_auto_inits_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MORSE_API_KEY", "av_run_auto_init")
-    monkeypatch.setenv("MORSE_ENDPOINT", "http://localhost:9/v1")
+    monkeypatch.setenv("AMUND_API_KEY", "av_run_auto_init")
+    monkeypatch.setenv("AMUND_ENDPOINT", "http://localhost:9/v1")
 
     assert amund._client is None
     with amund.run("agent-x"):
@@ -43,8 +43,8 @@ def test_run_auto_inits_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_trace_agent_auto_inits_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MORSE_API_KEY", "av_trace_agent_auto_init")
-    monkeypatch.setenv("MORSE_ENDPOINT", "http://localhost:9/v1")
+    monkeypatch.setenv("AMUND_API_KEY", "av_trace_agent_auto_init")
+    monkeypatch.setenv("AMUND_ENDPOINT", "http://localhost:9/v1")
 
     @amund.trace_agent("decorated")
     def work() -> int:
@@ -56,7 +56,7 @@ def test_trace_agent_auto_inits_from_env(monkeypatch: pytest.MonkeyPatch) -> Non
 
 
 def test_run_silent_when_api_key_missing(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("MORSE_API_KEY", raising=False)
+    monkeypatch.delenv("AMUND_API_KEY", raising=False)
     # Must not raise — SDK stays dormant.
     with amund.run("agent-y"):
         pass

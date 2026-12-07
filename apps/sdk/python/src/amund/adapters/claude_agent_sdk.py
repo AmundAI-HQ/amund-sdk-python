@@ -68,11 +68,11 @@ from amund.tracing import (
 
 logger = logging.getLogger("amund")
 
-_INSTALL_FLAG = "_morse_ai_installed"
-_ORIGINAL_RECEIVE_RESPONSE = "_morse_ai_original_receive_response"
-_ORIGINAL_CLIENT_QUERY = "_morse_ai_original_client_query"
-_ORIGINAL_MODULE_QUERY = "_morse_ai_original_module_query"
-_ORIGINAL_INIT = "_morse_ai_original_init"
+_INSTALL_FLAG = "_amund_installed"
+_ORIGINAL_RECEIVE_RESPONSE = "_amund_original_receive_response"
+_ORIGINAL_CLIENT_QUERY = "_amund_original_client_query"
+_ORIGINAL_MODULE_QUERY = "_amund_original_module_query"
+_ORIGINAL_INIT = "_amund_original_init"
 
 # ponytail: global dict keyed by tool_use_id (unique per call) — no collision risk
 _tool_timers: dict[str, tuple[float, str]] = {}
@@ -996,7 +996,7 @@ def _wrap_receive_response(original):
             call_start_iso = datetime.now(UTC).isoformat()
 
         # AGE-535 / AGE-518: _consume_traced sets the active framework, without
-        # which real claude-agent-sdk traces carry no ``morse_ai.framework``
+        # which real claude-agent-sdk traces carry no ``amund.framework``
         # resource attribute and the ASKL profile (Task-spawn classification,
         # LLM dedup) silently never applies to real traffic.
         async for msg in _consume_traced(
@@ -1012,7 +1012,7 @@ def _wrap_receive_response(original):
     return traced_receive_response
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.claude_agent_sdk.install")
+@absorb_errors(fingerprint="amund.adapters.claude_agent_sdk.install")
 def install() -> bool:
     """Monkey-patch ClaudeSDKClient.receive_response for transparent telemetry.
 
@@ -1085,7 +1085,7 @@ def install() -> bool:
     return True
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.claude_agent_sdk.uninstall")
+@absorb_errors(fingerprint="amund.adapters.claude_agent_sdk.uninstall")
 def uninstall() -> None:
     """Restore the original ClaudeSDKClient.receive_response. Idempotent."""
     try:

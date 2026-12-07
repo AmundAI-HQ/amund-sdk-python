@@ -57,8 +57,8 @@ def _sender_with_recording_client(monkeypatch):
     The sender is otherwise untouched, so this exercises the real queue,
     the real batching, and the real drain path.
     """
-    monkeypatch.setenv("MORSE_API_KEY", "mhq_test")  # pragma: allowlist secret
-    monkeypatch.setenv("MORSE_ENDPOINT", "https://api.example.test")
+    monkeypatch.setenv("AMUND_API_KEY", "mhq_test")  # pragma: allowlist secret
+    monkeypatch.setenv("AMUND_ENDPOINT", "https://api.example.test")
     sender = diagnostics._get_sender()
     assert sender is not None, "sender should build once a target resolves"
     client = _RecordingClient()
@@ -100,8 +100,8 @@ def test_shutdown_drains_delivery_counters_with_no_error_reported(monkeypatch):
     that a long-lived server never reaches. The drain still has to deliver
     whatever is left, which is what this pins.
     """
-    monkeypatch.setenv("MORSE_API_KEY", "mhq_test")  # pragma: allowlist secret
-    monkeypatch.setenv("MORSE_ENDPOINT", "https://api.example.test")
+    monkeypatch.setenv("AMUND_API_KEY", "mhq_test")  # pragma: allowlist secret
+    monkeypatch.setenv("AMUND_ENDPOINT", "https://api.example.test")
 
     posted: list[bytes] = []
     real_init = diagnostics._DiagnosticsSender.__init__
@@ -167,8 +167,8 @@ def test_public_shutdown_drains_diagnostics(monkeypatch):
     """The wiring itself: amund.shutdown(), not the internal helper."""
     import amund
 
-    monkeypatch.setenv("MORSE_API_KEY", "mhq_test")  # pragma: allowlist secret
-    monkeypatch.setenv("MORSE_ENDPOINT", "https://api.example.test")
+    monkeypatch.setenv("AMUND_API_KEY", "mhq_test")  # pragma: allowlist secret
+    monkeypatch.setenv("AMUND_ENDPOINT", "https://api.example.test")
 
     sender = diagnostics._get_sender()
     assert sender is not None

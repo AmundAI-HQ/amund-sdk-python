@@ -19,9 +19,9 @@ with amund.run("lead-qualifier") as r:
     r.set_outcome(True, "qualified")
 ```
 
-> **Coming from `morse-ai`?** Morse is now Amund. `morse-ai` still installs and `import morse_ai`
-> still works (it is now a compatibility shim over `amund`), and `MORSE_*` environment variables
-> are still read. See [Migrating from morse-ai](apps/sdk/python/README.md#migrating-from-morse-ai).
+> **Upgrading from 0.9.x?** 0.10.0 is a breaking release: every public class, environment
+> variable and wire name now uses the Amund name, with no aliases. See
+> [Upgrading to 0.10.0](apps/sdk/python/README.md#upgrading-to-0100).
 
 Zero-code adapters for Anthropic, OpenAI, OpenAI Agents, LangGraph, Claude Agent SDK, Google GenAI and AWS Strands. It also works with any OpenTelemetry setup.
 

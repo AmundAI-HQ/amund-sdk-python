@@ -65,24 +65,15 @@ jobs:
       - name: Lint
         working-directory: apps/sdk/python
         run: uv run --frozen ruff check .
-      - name: Build distributions (amund + morse-ai compat shim)
+      - name: Build distributions
         working-directory: apps/sdk/python
-        run: |
-          uv build --out-dir dist/amund
-          uv build compat/morse-ai --out-dir dist/morse-ai
+        run: uv build --out-dir dist/amund
       - name: Validate package metadata
         working-directory: apps/sdk/python
-        run: uv tool run twine check dist/amund/* dist/morse-ai/*
-      - name: Smoke-test both wheels in a clean venv
+        run: uv tool run twine check dist/amund/*
+      - name: Smoke-test the wheel in a clean venv
         working-directory: apps/sdk/python
         run: |
           uv venv /tmp/wheel-smoke
-          uv pip install -p /tmp/wheel-smoke/bin/python dist/amund/*.whl dist/morse-ai/*.whl
-          /tmp/wheel-smoke/bin/python - <<'PY'
-          import warnings
-          warnings.simplefilter("ignore", DeprecationWarning)
-          import amund, morse_ai, morse_ai.tracing, amund.tracing
-          assert morse_ai is amund and morse_ai.tracing is amund.tracing
-          PY
-          uv pip uninstall -p /tmp/wheel-smoke/bin/python morse-ai
-          /tmp/wheel-smoke/bin/python -c "import amund; print('amund', amund.__version__)"
+          uv pip install -p /tmp/wheel-smoke/bin/python dist/amund/*.whl
+          /tmp/wheel-smoke/bin/python -I -c "import amund, amund.tracing, amund.logging; print('amund', amund.__version__)"

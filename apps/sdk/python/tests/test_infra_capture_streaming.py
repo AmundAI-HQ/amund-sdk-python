@@ -5,7 +5,7 @@ graph inside a generator that yields between steps. OTel auto-instrumentation
 ORPHANS the http/db spans emitted during that generator because the request's
 OTel context has already been torn down by the time the generator iterates.
 
-The Morse SDK capture does NOT have that problem: it keys on the SDK's
+The Amund SDK capture does NOT have that problem: it keys on the SDK's
 own `_active_trace` ContextVar, which the callback sets INSIDE the generator
 body (run().__enter__()). ContextVars propagate through generator execution,
 so DB/HTTP calls made mid-stream land on the trace correctly.

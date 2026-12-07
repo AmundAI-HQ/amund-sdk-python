@@ -4,7 +4,7 @@ Live OSS runs against prod hit two `Failed to export span batch … Read timed
 out` errors and left `sdk_diagnostic_events` with 0 rows. The ticket named two
 possibilities and warned against assuming the first:
 
-1. transmission is gated on the `X-Morse-Diagnostics` handshake and the server
+1. transmission is gated on the `X-Amund-Diagnostics` handshake and the server
    never sent it, so the SDK correctly stayed quiet; or
 2. the path is broken.
 
@@ -175,13 +175,13 @@ amund.init(api_key="test-key", endpoint=_ep)  # pragma: allowlist secret
 
 @pytest.mark.req("SDKDIAG-02")
 def test_the_kill_switch_still_wins_at_exit():
-    """MORSE_SDK_DISABLE_TELEMETRY must silence the exit path too — a customer
+    """AMUND_SDK_DISABLE_TELEMETRY must silence the exit path too — a customer
     switch that every path honours except the last one is not a switch."""
     import os
 
     with _Collector() as collector:
         script = _CHILD.format(src=_SRC, endpoint=collector.endpoint, extra="")
-        env = {**os.environ, "MORSE_SDK_DISABLE_TELEMETRY": "1"}
+        env = {**os.environ, "AMUND_SDK_DISABLE_TELEMETRY": "1"}
         result = subprocess.run(
             [sys.executable, "-c", script],
             capture_output=True,
@@ -199,7 +199,7 @@ def test_the_kill_switch_still_wins_at_exit():
 def test_the_env_var_auto_init_path_also_drains_at_exit():
     """The zero-code-change install never calls `init()`.
 
-    `_ensure_initialized()` builds the client on first use from MORSE_API_KEY,
+    `_ensure_initialized()` builds the client on first use from AMUND_API_KEY,
     on a code path of its own. Hooking only `init()` would leave the most
     common install exactly as broken as it was — and it is the shape the OSS
     run that filed this ticket used.
@@ -220,8 +220,8 @@ diagnostics.record_drop(diagnostics.REASON_SEND_FAILED, "span", 2)
 """
         env = {
             **os.environ,
-            "MORSE_API_KEY": "test-key",  # pragma: allowlist secret
-            "MORSE_ENDPOINT": collector.endpoint,
+            "AMUND_API_KEY": "test-key",  # pragma: allowlist secret
+            "AMUND_ENDPOINT": collector.endpoint,
         }
         result = subprocess.run(
             [sys.executable, "-c", script],
@@ -295,8 +295,8 @@ with amund.run("agent"):
 """
         env = {
             **os.environ,
-            "MORSE_API_KEY": "test-key",  # pragma: allowlist secret
-            "MORSE_ENDPOINT": endpoint,
+            "AMUND_API_KEY": "test-key",  # pragma: allowlist secret
+            "AMUND_ENDPOINT": endpoint,
         }
         result = subprocess.run(
             [sys.executable, "-c", script],

@@ -9,7 +9,7 @@
 # machine-readable list without the justification and expiry that live here.
 #
 # Rating key (same as .pip-audit-ignore):
-#   ACCEPT  -- not exploitable in Morse's context
+#   ACCEPT  -- not exploitable in Amund's context
 #   MONITOR -- unclear exploitability, track for future review
 #
 # Re-verification rule: an entry earns its place only while `pnpm audit --prod`
@@ -33,17 +33,17 @@
 # to block all merges on an advisory with no remedy.
 #
 # ACCEPT rationale: both are denial-of-service in image PARSERS (ICNS, JXL,
-# HEIF). Morse does not parse untrusted images anywhere on a request path —
+# HEIF). Amund does not parse untrusted images anywhere on a request path —
 # image-size reaches the production tree through the docs/asset toolchain, not
 # through anything that handles user uploads or request bodies. The exploit
-# requires feeding a crafted image to the parser, which no Morse code path
+# requires feeding a crafted image to the parser, which no Amund code path
 # does.
 #
 # Founder accepted this exception explicitly, in-session, on 2026-08-07.
 #
 # Re-review must actually re-judge it, not extend the date: check whether an
 # upstream fix has shipped (`pnpm why image-size`, then the advisory pages) and
-# whether Morse has since grown any path that parses user-supplied images.
+# whether Amund has since grown any path that parses user-supplied images.
 # expires: 2026-11-07
 GHSA-w3rx-r6r6-pgpr
 GHSA-5p2g-fcmc-qvqq

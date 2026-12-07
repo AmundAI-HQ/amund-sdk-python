@@ -225,11 +225,11 @@ def _make_llm_result(llm_output: dict[str, Any] | None, text: str = "hi") -> Any
 class TestLangChainAdapterProviderCost:
     def _run_on_llm_end(self, response: Any):
         import amund
-        from amund.adapters.langchain import MorseCallbackHandler
+        from amund.adapters.langchain import AmundCallbackHandler
         from amund.tracing import run
 
         captured: dict[str, Any] = {}
-        handler = MorseCallbackHandler(agent_name="t")
+        handler = AmundCallbackHandler(agent_name="t")
         import uuid
 
         rid = uuid.uuid4()

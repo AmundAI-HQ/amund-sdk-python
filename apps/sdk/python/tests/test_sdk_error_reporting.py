@@ -51,7 +51,7 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
 @pytest.mark.req("MHQ-1922")
 def test_init_without_any_key_warns_once_and_stays_a_noop(monkeypatch, caplog):
     monkeypatch.delenv("AMUND_API_KEY", raising=False)
-    monkeypatch.delenv("MORSE_API_KEY", raising=False)
+    monkeypatch.delenv("AMUND_API_KEY", raising=False)
     with caplog.at_level(logging.WARNING, logger="amund"):
         amund.init()  # must not raise
         amund.init()
@@ -65,7 +65,7 @@ def test_init_without_any_key_warns_once_and_stays_a_noop(monkeypatch, caplog):
 @pytest.mark.parametrize("bad_key", ["", "   ", 123])
 def test_init_with_empty_or_invalid_explicit_key_warns(monkeypatch, caplog, bad_key):
     monkeypatch.delenv("AMUND_API_KEY", raising=False)
-    monkeypatch.delenv("MORSE_API_KEY", raising=False)
+    monkeypatch.delenv("AMUND_API_KEY", raising=False)
     with caplog.at_level(logging.WARNING, logger="amund"):
         amund.init(api_key=bad_key)  # type: ignore[arg-type]
     assert amund._client is None
@@ -77,7 +77,7 @@ def test_init_with_empty_or_invalid_explicit_key_warns(monkeypatch, caplog, bad_
 @pytest.mark.req("MHQ-1922")
 def test_tracing_without_a_key_runs_user_code_normally(monkeypatch):
     monkeypatch.delenv("AMUND_API_KEY", raising=False)
-    monkeypatch.delenv("MORSE_API_KEY", raising=False)
+    monkeypatch.delenv("AMUND_API_KEY", raising=False)
     amund.init()
 
     @tracing.trace_agent("agent")
@@ -98,7 +98,7 @@ def test_auth_drop_message_matches_typescript_wording(caplog):
         diagnostics.record_drop(diagnostics.REASON_AUTH_REJECTED, "span", 3, status=401)
     assert _warnings(caplog) == [
         "amund: Amund rejected the API key (401): 3 span(s) dropped. Check "
-        "AMUND_API_KEY (or MORSE_API_KEY) or get a new key in Settings → API keys."
+        "AMUND_API_KEY or get a new key in Settings → API keys."
     ]
 
 

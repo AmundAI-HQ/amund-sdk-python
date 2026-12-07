@@ -230,11 +230,11 @@ class TestTraceAgent:
         assert _get_last_trace() is not None
 
     def test_decorator_legacy_transport_escape_hatch(self, monkeypatch):
-        """MORSE_LEGACY_TRANSPORT=1 reverts trace_agent to the pre-MHQ-668
+        """AMUND_LEGACY_TRANSPORT=1 reverts trace_agent to the pre-MHQ-668
         JSON BatchTransport.track() path (rollback escape hatch)."""
         from amund.tracing import _set_transport, trace_agent
 
-        monkeypatch.setenv("MORSE_LEGACY_TRANSPORT", "1")
+        monkeypatch.setenv("AMUND_LEGACY_TRANSPORT", "1")
         mock_transport = MagicMock()
         _set_transport(mock_transport)
 
@@ -437,11 +437,11 @@ class TestRunContextManager:
         assert _get_last_trace() is not None
 
     def test_run_legacy_transport_escape_hatch(self, monkeypatch):
-        """MORSE_LEGACY_TRANSPORT=1 reverts run() to the pre-MHQ-668 JSON
+        """AMUND_LEGACY_TRANSPORT=1 reverts run() to the pre-MHQ-668 JSON
         BatchTransport.track() path (rollback escape hatch)."""
         from amund.tracing import _set_transport, run
 
-        monkeypatch.setenv("MORSE_LEGACY_TRANSPORT", "1")
+        monkeypatch.setenv("AMUND_LEGACY_TRANSPORT", "1")
         mock_transport = MagicMock()
         _set_transport(mock_transport)
 

@@ -55,7 +55,7 @@ from amund._version import __version__
 logger = logging.getLogger("amund._internal")
 
 # --- Verbosity (SDKDIAG-05) -------------------------------------------------
-#: Learned from the ``X-Morse-Diagnostics`` response header on traffic the SDK
+#: Learned from the ``X-Amund-Diagnostics`` response header on traffic the SDK
 #: is already sending. ``error`` until a header says otherwise — the same
 #: default the server model carries, so behaviour before the first response
 #: matches behaviour after it.
@@ -124,7 +124,7 @@ _reporting = threading.local()
 
 
 def set_level(raw: str | None) -> None:
-    """Record the level observed on an ``X-Morse-Diagnostics`` header.
+    """Record the level observed on an ``X-Amund-Diagnostics`` header.
 
     Unrecognised values are ignored rather than treated as ``off`` — a future
     server value must not silently mute an old SDK.
@@ -164,7 +164,7 @@ def _transmission_allowed() -> bool:
 _PACKAGE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _is_morse_frame(filename: str) -> bool:
+def _is_amund_frame(filename: str) -> bool:
     try:
         return os.path.abspath(filename).startswith(_PACKAGE_ROOT)
     except Exception:  # noqa: BLE001 — a weird filename is not ours
@@ -184,7 +184,7 @@ def build_scoped_stack(error: BaseException) -> list[dict[str, Any]]:
     try:
         elided = 0
         for frame in traceback.extract_tb(error.__traceback__):
-            if _is_morse_frame(frame.filename):
+            if _is_amund_frame(frame.filename):
                 if elided:
                     frames.append({"elided": elided})
                     elided = 0
@@ -316,8 +316,7 @@ _counters: dict[tuple[str, str], int] = defaultdict(int)
 #: Unknown reasons keep the generic text.
 _REASON_HINTS = {
     REASON_AUTH_REJECTED: (
-        "Amund rejected your API key (wrong, revoked or expired); "
-        "check AMUND_API_KEY (or MORSE_API_KEY)"
+        "Amund rejected your API key (wrong, revoked or expired); check AMUND_API_KEY"
     ),
     REASON_QUOTA_REJECTED: (
         "Amund is rate limiting or over quota for this key; telemetry is being lost"
@@ -339,7 +338,7 @@ def _drop_message(reason: str, category: str, quantity: int, status: int | None)
         return (
             f"amund: Amund rejected the API key ({status or '401/403'}): "
             f"{quantity} {category}(s) dropped. Check AMUND_API_KEY "
-            "(or MORSE_API_KEY) or get a new key in Settings → API keys."
+            "or get a new key in Settings → API keys."
         )
     return (
         f"amund: dropped {quantity} {category} ({reason}) — "
@@ -577,7 +576,7 @@ class _DiagnosticsSender:
             headers={
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
-                "User-Agent": f"morse_ai-python/{__version__}",
+                "User-Agent": f"amund-python/{__version__}",
             },
         )
         self._thread = threading.Thread(
@@ -644,7 +643,7 @@ class _DiagnosticsSender:
             batch.append(
                 {
                     "kind": "counters",
-                    "fingerprint": "morse_ai.transport.delivery",
+                    "fingerprint": "amund.transport.delivery",
                     "counters": counters,
                     "sdk_language": "python",
                     "sdk_version": __version__,
@@ -684,7 +683,7 @@ class _DiagnosticsSender:
             logger.debug("amund: diagnostics send failed", exc_info=True)
             return
         with contextlib.suppress(Exception):
-            set_level(response.headers.get("X-Morse-Diagnostics"))
+            set_level(response.headers.get("X-Amund-Diagnostics"))
         self._record_result(response.status_code < 400)
 
     def shutdown(self) -> None:

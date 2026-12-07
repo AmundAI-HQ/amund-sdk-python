@@ -17,17 +17,13 @@ python3 -m venv /tmp/amund-pub-e2e && cd /tmp/amund-pub-e2e
 ./bin/python -c "import amund; print(amund.__version__)"   # must match the pin
 ```
 
-Pin the exact version — the pin is the thing under test. To check the
-`morse-ai` compatibility shim from the same release, also install
-`"morse-ai==<version under test>"` and confirm `import morse_ai` works and
-`morse_ai is amund`.
+Pin the exact version — the pin is the thing under test.
 
 ## Run
 
 ```bash
 export AMUND_API_KEY=...           # a dogfood org key, see bizops/dogfood/ACCOUNTS.md
-export AMUND_ENDPOINT=https://dev-api.morsehq.dev/api/v1/traces/batch
-# (the legacy MORSE_API_KEY / MORSE_ENDPOINT names still work)
+export AMUND_ENDPOINT=https://dev-api.amundai.com/api/v1/traces/batch
 export ANTHROPIC_API_KEY=... OPENAI_API_KEY=...
 python run.py all                  # or: python run.py anthropic | openai | langgraph
 ```

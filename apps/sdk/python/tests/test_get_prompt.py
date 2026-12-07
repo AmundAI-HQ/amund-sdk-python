@@ -22,7 +22,7 @@ from amund import (
 )
 from amund import prompts as _prompts
 
-BASE = "https://api.morse.test"
+BASE = "https://api.amund.test"
 BODY = {
     "name": "triage",
     "version": 3,
@@ -175,7 +175,7 @@ def test_network_error_propagates_as_httpx_transport_error_without_retry():
 @pytest.mark.req("SPF-03")
 def test_not_initialized_raises_prompt_error(monkeypatch):
     monkeypatch.setattr(amund, "_client", None)
-    monkeypatch.delenv("MORSE_API_KEY", raising=False)
+    monkeypatch.delenv("AMUND_API_KEY", raising=False)
     with pytest.raises(PromptError, match="AMUND_API_KEY"):
         amund.get_prompt("triage")
 

@@ -3,7 +3,7 @@
 Verifies:
 - amund.init() / track() / batch_track() / record() / flush() / shutdown()
   are exposed as module-level functions
-- amund.Morse (V1 class import) is gone from the public surface
+- the V1 class import is gone from the public surface
 - _Client is the private class backing the singleton
 - _reset_for_testing() clears the singleton cleanly
 - track()/batch_track()/record() silently no-op before init()
@@ -39,9 +39,9 @@ def test_v2_public_api_is_module_level():
 
 
 def test_v1_class_name_is_not_in_all():
-    """V1 `MorseClient` / `Morse` must NOT be in the documented public surface."""
-    assert "MorseClient" not in amund.__all__
-    assert "Morse" not in amund.__all__
+    """V1 `AmundClient` / `Amund` must NOT be in the documented public surface."""
+    assert "AmundClient" not in amund.__all__
+    assert "Amund" not in amund.__all__
     # _Client is private (no leading-public name) and also not exported
     assert "_Client" not in amund.__all__
 
@@ -154,15 +154,6 @@ def test_default_endpoint_is_railway_prod():
     amund.init(api_key="av_default_endpoint_test")
     assert amund._client is not None
     assert amund._client.endpoint == "https://api.amundai.com/api/v1/traces/batch"
-
-
-@pytest.mark.real_default_endpoint  # no dependency-scan POST to the prod host
-def test_morseai_dev_endpoint_still_accepted(monkeypatch):
-    """api.morseai.dev stays a supported alias: pinning it is used as given."""
-    monkeypatch.setenv("MORSE_ENDPOINT", "https://api.morseai.dev")
-    amund.init(api_key="av_alias_endpoint_test")  # pragma: allowlist secret
-    assert amund._client is not None
-    assert amund._client.endpoint == "https://api.morseai.dev/api/v1/traces/batch"
 
 
 def test_explicit_endpoint_overrides_default():

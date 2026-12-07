@@ -3,7 +3,7 @@
 Adapter file: `apps/sdk/python/src/amund/adapters/openai_agents.py`
 
 These tests exercise the adapter at the lifecycle-hook level. We don't make
-real LLM calls — instead we drive the adapter's `_MorseRunHooks` instance
+real LLM calls — instead we drive the adapter's `_AmundRunHooks` instance
 directly with synthesized objects shaped like the real `agents` SDK types.
 This is the same testing strategy used by the Anthropic adapter tests and
 keeps the suite hermetic.
@@ -451,7 +451,7 @@ def test_user_hooks_are_invoked_alongside_av_hooks():
 
 
 def test_user_hook_exception_does_not_break_av_hooks():
-    """Customer-supplied hooks raising must NOT break Morse's hooks."""
+    """Customer-supplied hooks raising must NOT break Amund's hooks."""
     state, root_span = _start_trace()
     holder = {"name": "agent_a"}
 

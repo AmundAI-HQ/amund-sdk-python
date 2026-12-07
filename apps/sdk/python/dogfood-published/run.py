@@ -4,7 +4,7 @@ Mirrors the TS dogfood scripts: anthropic / openai / langgraph, each a
 single real LLM call inside an amund.run(), sent to Amund dev.
 
 Usage: python run.py [anthropic|openai|langgraph|all]
-Env:   AMUND_API_KEY, AMUND_ENDPOINT (MORSE_* still read), ANTHROPIC_API_KEY,
+Env:   AMUND_API_KEY, AMUND_ENDPOINT, ANTHROPIC_API_KEY,
        OPENAI_API_KEY
 """
 
@@ -16,8 +16,7 @@ import amund
 
 ENDPOINT = (
     os.environ.get("AMUND_ENDPOINT")
-    or os.environ.get("MORSE_ENDPOINT")
-    or "https://dev-api.morsehq.dev/api/v1/traces/batch"
+    or "https://dev-api.amundai.com/api/v1/traces/batch"
 )
 
 
@@ -119,7 +118,7 @@ def main() -> int:
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
     names = list(SCENARIOS) if which == "all" else [which]
 
-    key = os.environ.get("AMUND_API_KEY") or require("MORSE_API_KEY")
+    key = require("AMUND_API_KEY")
     amund.init(api_key=key, endpoint=ENDPOINT)
     print(f"[pub-e2e-py] amund={amund.__version__} endpoint={ENDPOINT}")
 

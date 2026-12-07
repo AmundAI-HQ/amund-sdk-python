@@ -17,7 +17,7 @@ test("updated protobuf preserves OpenTelemetry trace export and message round tr
   const exporter = new InMemorySpanExporter();
   const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
   try {
-    const span = provider.getTracer("morse-security-test").startSpan("agent.run");
+    const span = provider.getTracer("amund-security-test").startSpan("agent.run");
     span.setAttribute("agent.name", "regression");
     span.end();
     await provider.forceFlush();
@@ -76,7 +76,7 @@ test("selector parser preserves a consumer class transformation", () => {
 test("PostHog compression dependency preserves ZIP and gzip round trips", () => {
   const posthogRequire = createRequire(require.resolve("posthog-js"));
   const compression = posthogRequire("fflate");
-  const payload = compression.strToU8("Morse telemetry regression");
+  const payload = compression.strToU8("Amund telemetry regression");
   assert.deepEqual(compression.gunzipSync(compression.gzipSync(payload)), payload);
   const archive = compression.zipSync({ "telemetry.txt": payload });
   assert.deepEqual(compression.unzipSync(archive)["telemetry.txt"], payload);
@@ -106,7 +106,7 @@ test("AI provider utilities retain valid and invalid JSON handling", async () =>
 
 test("humanfs copies symlinks without copying external file contents", async () => {
   const { hfs } = await import("@humanfs/node");
-  const scratch = await mkdtemp(join(tmpdir(), "morse-copy-regression-"));
+  const scratch = await mkdtemp(join(tmpdir(), "amund-copy-regression-"));
   try {
     const source = join(scratch, "source");
     const destination = join(scratch, "destination");

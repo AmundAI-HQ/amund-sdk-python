@@ -50,7 +50,7 @@ logger = logging.getLogger("amund")
 
 _FRAMEWORK_NAME = "strands"
 _SCOPE_PREFIX = "strands"
-_INSTALL_FLAG = "_morse_ai_installed"
+_INSTALL_FLAG = "_amund_installed"
 _MULTIAGENT_OPERATIONS = ("invoke_swarm", "invoke_graph")
 
 # (owner object, attribute, original) for uninstall().
@@ -104,7 +104,7 @@ def _make_forwarder() -> Any:
 
     from amund.otel_provider import get_engine  # noqa: PLC0415
 
-    class _ForwardToMorseExporter(SpanExporter):
+    class _ForwardToAmundExporter(SpanExporter):
         def export(self, spans: Any) -> Any:
             exporter = get_engine().exporter
             if exporter is None:  # amund.init() not called (or shut down)
@@ -120,7 +120,7 @@ def _make_forwarder() -> Any:
 
     class _StrandsScopeProcessor(SpanProcessor):
         def __init__(self) -> None:
-            self._batch = BatchSpanProcessor(_ForwardToMorseExporter())
+            self._batch = BatchSpanProcessor(_ForwardToAmundExporter())
 
         def on_start(self, span: Any, parent_context: Any = None) -> None:
             return None
@@ -278,7 +278,7 @@ def is_installed() -> bool:
     return bool(getattr(strands, _INSTALL_FLAG, False))
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.strands.install")
+@absorb_errors(fingerprint="amund.adapters.strands.install")
 def install() -> bool:
     """Route Strands Agents' OTel spans to Amund. Idempotent.
 
@@ -317,12 +317,12 @@ def install() -> bool:
     if existing is not None:
         _route(existing)
 
-    strands._morse_ai_installed = True  # type: ignore[attr-defined]
+    strands._amund_installed = True  # type: ignore[attr-defined]
     logger.info("amund: Strands adapter installed")
     return True
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.strands.uninstall")
+@absorb_errors(fingerprint="amund.adapters.strands.uninstall")
 def uninstall() -> None:
     """Restore Strands' tracer. Idempotent. Forwarders already added to an
     app-owned provider stay (they no-op once Amund is shut down)."""
@@ -340,4 +340,4 @@ def uninstall() -> None:
     inner = getattr(existing, "tracer", None)
     if isinstance(inner, _RoutingTracer):
         existing.tracer = inner._av_inner
-    strands._morse_ai_installed = False  # type: ignore[attr-defined]
+    strands._amund_installed = False  # type: ignore[attr-defined]

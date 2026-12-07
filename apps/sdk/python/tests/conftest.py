@@ -17,9 +17,8 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 def _no_ambient_amund_env(monkeypatch):
     """Drop any ``AMUND_*`` variables inherited from the developer's shell.
 
-    ``AMUND_<NAME>`` outranks ``MORSE_<NAME>`` (see ``amund._internal.env``),
-    so a stray ``AMUND_API_KEY`` or ``AMUND_ENDPOINT`` in the environment would
-    silently override every test that sets or clears the ``MORSE_`` name.
+    A stray ``AMUND_API_KEY`` or ``AMUND_ENDPOINT`` in the environment would
+    otherwise leak into every test that does not set or clear it itself.
     """
     for name in [k for k in os.environ if k.startswith("AMUND_")]:
         monkeypatch.delenv(name, raising=False)
@@ -37,9 +36,9 @@ def _dead_default_endpoint(request, monkeypatch):
     `init()`'s dependency-scan POST, the one request they would otherwise make.
     """
     if request.node.get_closest_marker("real_default_endpoint") is None:
-        monkeypatch.setenv("MORSE_ENDPOINT", "http://localhost:0")
+        monkeypatch.setenv("AMUND_ENDPOINT", "http://localhost:0")
     else:
-        monkeypatch.delenv("MORSE_ENDPOINT", raising=False)
+        monkeypatch.delenv("AMUND_ENDPOINT", raising=False)
         monkeypatch.setattr("amund._flush_dependencies_async", lambda client: None)
 
 
@@ -108,8 +107,8 @@ def openai_responses_api():
 
 @pytest.fixture
 def legacy_identity(monkeypatch):
-    """AID-09: pre-v2 naming and span shape (MORSE_AGENT_IDENTITY=legacy).
+    """AID-09: pre-v2 naming and span shape (AMUND_AGENT_IDENTITY=legacy).
 
     Used by tests that pin the old "every chain is an agent span" shape.
     """
-    monkeypatch.setenv("MORSE_AGENT_IDENTITY", "legacy")
+    monkeypatch.setenv("AMUND_AGENT_IDENTITY", "legacy")

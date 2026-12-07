@@ -11,6 +11,69 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.10.0] — unreleased
+
+**Breaking: every Morse name is now Amund, with no aliases.** 0.10.0 completes the move from Morse to
+Amund that 0.9.1 started. The old public names, environment variables and wire names are removed, not
+deprecated. To upgrade from 0.9.x: rename the three public classes, rename `MORSE_*` environment
+variables to `AMUND_*`, and switch anything that reads the SDK's spans, logs or headers to the new
+names in the tables below.
+
+Server compatibility: 0.10.0 needs an Amund API release that accepts the new wire names (`amund.*`
+resource keys, `amund_app`, User-Agent `amund-python/<v>`, scope `amund`) and sends the `X-Amund-*`
+response headers. That API keeps accepting the old names, so 0.9.x SDKs keep working against it.
+
+### Removed
+
+- **The `morse-ai` compatibility package.** No `morse-ai` 0.10.0 is published. Already-published
+  `morse-ai` versions stay on PyPI (pinned to `amund==0.9.1`) and are marked deprecated there.
+  `import morse_ai` is gone; use `import amund`.
+- **`MORSE_*` environment variable fallbacks.** Only `AMUND_*` names are read. A deployment that sets
+  only `MORSE_API_KEY` now runs with the SDK dormant (no key, no auto-init, no error).
+- **The `api.morseai.dev` alias host.** `https://api.amundai.com` is the default and only built-in
+  host. An explicit `AMUND_ENDPOINT` or `init(endpoint=...)` still sends anywhere you point it, but
+  the SDK no longer treats `api.morseai.dev` as its own backend (HTTP auto-capture now traces calls
+  to it like any other host).
+
+### Changed — public Python API
+
+| 0.9.x (removed)                                      | 0.10.0                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------- |
+| `amund.adapters.langchain.MorseCallbackHandler`      | `amund.adapters.langchain.AmundCallbackHandler`         |
+| `amund.logging.MorseHandler`                         | `amund.logging.AmundHandler`                            |
+| `amund.client.MorseClient`                           | `amund.client.AmundClient`                              |
+| `MORSE_<NAME>` environment variables (every setting) | `AMUND_<NAME>` (e.g. `AMUND_API_KEY`, `AMUND_ENDPOINT`) |
+| `pip install morse-ai` / `import morse_ai`           | `pip install amund` / `import amund`                    |
+
+`LangGraphCallbackHandler` now subclasses `AmundCallbackHandler`; `isinstance` checks against the old
+class name must be updated.
+
+### Changed — wire names (what the SDK sends and reads)
+
+| 0.9.x                                                                  | 0.10.0                                                                     |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| JSON trace `resource["morse_ai.source"]`                               | `resource["amund.source"]`                                                 |
+| JSON trace `resource["morse_ai.framework"]`                            | `resource["amund.framework"]`                                              |
+| JSON trace `metadata.morse_app`                                        | `metadata.amund_app`                                                       |
+| HTTP `User-Agent: morse_ai-python/<version>`                           | `User-Agent: amund-python/<version>`                                       |
+| OTel instrumentation scope `morse_ai`                                  | `amund`                                                                    |
+| Default log `service_name` `morse_ai.sdk`                              | `amund-sdk-python`                                                         |
+| Response header read: `X-Morse-Diagnostics`                            | `X-Amund-Diagnostics`                                                      |
+| Response headers read: `X-Morse-Quota-Limit` / `-Remaining` / `-Reset` | `X-Amund-Quota-Limit` / `-Remaining` / `-Reset`                            |
+| SDK self-diagnostics fingerprints `morse_ai.<module>.<fn>`             | `amund.<module>.<fn>` (e.g. `amund.init`, `amund.adapters.openai.install`) |
+
+The OTLP span and resource attribute keys were already `amund.*` in 0.9.1 (table in the 0.9.1
+entry below) and do not change.
+
+### Changed — internal markers (only visible if you inspect patched objects)
+
+| 0.9.x                                                                                                          | 0.10.0                                                                         |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Install/patch flags `_morse_ai_installed`, `_morse_ai_wrapped`, `_morse_ai_azure_hook`, `_morse_ai_original_*` | `_amund_installed`, `_amund_wrapped`, `_amund_azure_hook`, `_amund_original_*` |
+| `_morse_patched`, `_morse_traced`                                                                              | `_amund_patched`, `_amund_traced`                                              |
+| Context variables `morse_ai_*`, `morse_in_db_span`                                                             | `amund_*`, `amund_in_db_span`                                                  |
+| Django / Celery signal `dispatch_uid` `morse_ai_db_capture`, `morse_ai_queue_prerun`, `morse_ai_queue_postrun` | `amund_db_capture`, `amund_queue_prerun`, `amund_queue_postrun`                |
+
 ## [0.9.1] — 2026-12-05
 
 First stable release as `amund`. Span and resource attributes are now emitted under `amund.*` (see

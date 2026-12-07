@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "amund"
-version = "0.9.1"
+version = "0.10.0"
 description = "Amund Python SDK: verdict-first performance intelligence for production AI agents."
 readme = "README.md"
 license = "MIT"
@@ -80,11 +80,6 @@ Changelog = "https://github.com/AmundAI-HQ/amund-sdk-python/blob/develop/apps/sd
 [tool.hatch.build.targets.wheel]
 packages = ["src/amund"]
 
-# compat/morse-ai is its own distribution (the morse-ai shim); keep it out of
-# the amund sdist.
-[tool.hatch.build.targets.sdist]
-exclude = ["/compat"]
-
 [tool.ruff]
 target-version = "py311"
 line-length = 88
@@ -103,7 +98,7 @@ testpaths = ["tests"]
 markers = [
     "integration: marks tests as requiring a live backend (run with: pytest -m integration)",
     "req: spec requirement traceability marker",
-    "real_default_endpoint: opt out of the autouse dead MORSE_ENDPOINT (asserts on the production default)",
+    "real_default_endpoint: opt out of the autouse dead AMUND_ENDPOINT (asserts on the production default)",
 ]
 
 [dependency-groups]

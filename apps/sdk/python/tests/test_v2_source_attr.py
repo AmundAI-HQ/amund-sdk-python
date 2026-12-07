@@ -1,7 +1,7 @@
-"""AGE-240 / ADR-018 — resource-level ``morse_ai.source`` SDK tests.
+"""AGE-240 / ADR-018 — resource-level ``amund.source`` SDK tests.
 
 Verifies:
-- REQ-DF-01: ``MORSE_INTERNAL_SOURCE`` env var stamps the resource attr
+- REQ-DF-01: ``AMUND_INTERNAL_SOURCE`` env var stamps the resource attr
   onto every emitted trace.
 - REQ-DF-02: explicit ``init(source=...)`` kwarg wins over the env var.
 - REQ-DF-03: when neither is set, the ``resource`` key is **absent** from
@@ -42,12 +42,12 @@ def _emit_one_trace() -> dict:
 
 
 @pytest.mark.req("REQ-DF-01")
-def test_env_var_emits_morse_ai_source_resource_attr(
+def test_env_var_emits_amund_source_resource_attr(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With MORSE_INTERNAL_SOURCE=copilot, every trace carries the attr."""
-    monkeypatch.setenv("MORSE_API_KEY", "av_env_test")
-    monkeypatch.setenv("MORSE_INTERNAL_SOURCE", "copilot")
+    """With AMUND_INTERNAL_SOURCE=copilot, every trace carries the attr."""
+    monkeypatch.setenv("AMUND_API_KEY", "av_env_test")
+    monkeypatch.setenv("AMUND_INTERNAL_SOURCE", "copilot")
 
     # Trigger lazy init through any public function.
     amund._ensure_initialized()
@@ -55,7 +55,7 @@ def test_env_var_emits_morse_ai_source_resource_attr(
 
     # Keyed lookup, not exact-dict equality: MHQ-668 added an independent
     # `git.revision` resource attr that legitimately coexists with source.
-    assert payload.get("resource", {}).get("morse_ai.source") == "copilot"
+    assert payload.get("resource", {}).get("amund.source") == "copilot"
 
 
 @pytest.mark.req("REQ-DF-01")
@@ -64,18 +64,18 @@ def test_env_var_accepts_all_whitelisted_values(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
     """Every accepted value round-trips into the resource attr."""
-    monkeypatch.setenv("MORSE_API_KEY", "av_env_test")
-    monkeypatch.setenv("MORSE_INTERNAL_SOURCE", value)
+    monkeypatch.setenv("AMUND_API_KEY", "av_env_test")
+    monkeypatch.setenv("AMUND_INTERNAL_SOURCE", value)
     amund._ensure_initialized()
     payload = _emit_one_trace()
-    assert payload.get("resource", {}).get("morse_ai.source") == value
+    assert payload.get("resource", {}).get("amund.source") == value
 
 
 @pytest.mark.req("REQ-DF-01")
 @pytest.mark.skip(
     reason="REQ-DF-03 conflict found 2026-07-28 (see MHQ-752): MHQ-668's "
     "unconditional git.revision auto-tagging means `resource` is no longer "
-    "absent just because `morse_ai.source` is unset in any git checkout / "
+    "absent just because `amund.source` is unset in any git checkout / "
     "CI env — this test's true intent (source-absence, not resource-absence) "
     "needs a product decision before the assertion is rewritten."
 )
@@ -83,8 +83,8 @@ def test_env_var_invalid_value_is_silently_dropped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A typo or unknown value MUST NOT tag the trace — absence wins."""
-    monkeypatch.setenv("MORSE_API_KEY", "av_env_test")
-    monkeypatch.setenv("MORSE_INTERNAL_SOURCE", "co-pilot")  # typo
+    monkeypatch.setenv("AMUND_API_KEY", "av_env_test")
+    monkeypatch.setenv("AMUND_INTERNAL_SOURCE", "co-pilot")  # typo
     amund._ensure_initialized()
     payload = _emit_one_trace()
     assert "resource" not in payload
@@ -98,21 +98,21 @@ def test_env_var_invalid_value_is_silently_dropped(
 @pytest.mark.req("REQ-DF-02")
 def test_init_kwarg_emits_source(monkeypatch: pytest.MonkeyPatch) -> None:
     """`init(source="investigator")` tags traces even without env."""
-    monkeypatch.delenv("MORSE_INTERNAL_SOURCE", raising=False)
+    monkeypatch.delenv("AMUND_INTERNAL_SOURCE", raising=False)
     fake_key = "av_kw_test"  # pragma: allowlist secret
     amund.init(api_key=fake_key, source="investigator")
     payload = _emit_one_trace()
-    assert payload.get("resource", {}).get("morse_ai.source") == "investigator"
+    assert payload.get("resource", {}).get("amund.source") == "investigator"
 
 
 @pytest.mark.req("REQ-DF-02")
 def test_init_kwarg_wins_over_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Kwarg takes precedence — env loses when both are set."""
-    monkeypatch.setenv("MORSE_INTERNAL_SOURCE", "copilot")
+    monkeypatch.setenv("AMUND_INTERNAL_SOURCE", "copilot")
     fake_key = "av_kw_test"  # pragma: allowlist secret
     amund.init(api_key=fake_key, source="investigator")
     payload = _emit_one_trace()
-    assert payload.get("resource", {}).get("morse_ai.source") == "investigator"
+    assert payload.get("resource", {}).get("amund.source") == "investigator"
 
 
 @pytest.mark.req("REQ-DF-02")
@@ -126,7 +126,7 @@ def test_init_kwarg_invalid_value_drops_to_no_source(
     """An invalid kwarg is dropped entirely — the kwarg is the explicit
     contract, so we honour it as ``None`` rather than silently falling
     through to env (which would mask the typo)."""
-    monkeypatch.setenv("MORSE_INTERNAL_SOURCE", "copilot")
+    monkeypatch.setenv("AMUND_INTERNAL_SOURCE", "copilot")
     fake_key = "av_kw_test"  # pragma: allowlist secret
     amund.init(api_key=fake_key, source="bogus")
     payload = _emit_one_trace()
@@ -146,14 +146,14 @@ def test_init_kwarg_invalid_value_drops_to_no_source(
     "CI env because MHQ-668's git.revision auto-tagging makes `resource` "
     "non-empty even with no source set. Needs a product decision: scope "
     "git-revision detection away from customer-facing default, or redefine "
-    "the dogfood-discrimination signal to key off `morse_ai.source` "
+    "the dogfood-discrimination signal to key off `amund.source` "
     "specifically rather than `resource` key presence."
 )
 def test_no_env_no_kwarg_omits_resource_block(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Customer integrations (no env, no kwarg) must have NO resource block."""
-    monkeypatch.delenv("MORSE_INTERNAL_SOURCE", raising=False)
+    monkeypatch.delenv("AMUND_INTERNAL_SOURCE", raising=False)
     fake_key = "av_cust_test"  # pragma: allowlist secret
     amund.init(api_key=fake_key)
     payload = _emit_one_trace()
@@ -177,14 +177,14 @@ def test_run_source_kwarg_overrides_process_source(
         r.set_outcome(success=True)
     payload = _tracing._get_last_trace()
     assert payload is not None
-    assert payload.get("resource", {}).get("morse_ai.source") == "investigator"
+    assert payload.get("resource", {}).get("amund.source") == "investigator"
 
     # Without the override, the next trace falls back to the process source.
     with amund.run("copilot-trace") as r:
         r.set_outcome(success=True)
     payload = _tracing._get_last_trace()
     assert payload is not None
-    assert payload.get("resource", {}).get("morse_ai.source") == "copilot"
+    assert payload.get("resource", {}).get("amund.source") == "copilot"
 
 
 @pytest.mark.req("REQ-DF-02")
@@ -198,4 +198,4 @@ def test_run_source_invalid_value_falls_back_to_process(
         r.set_outcome(success=True)
     payload = _tracing._get_last_trace()
     assert payload is not None
-    assert payload.get("resource", {}).get("morse_ai.source") == "copilot"
+    assert payload.get("resource", {}).get("amund.source") == "copilot"

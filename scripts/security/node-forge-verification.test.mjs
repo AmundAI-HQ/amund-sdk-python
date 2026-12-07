@@ -45,7 +45,7 @@ function certificate(keys) {
     keyPair: keys,
     validityNotBefore: new Date(Date.now() - 60_000),
     validityNotAfter: new Date(Date.now() + 86_400_000),
-    commonName: "Morse security regression test",
+    commonName: "Amund security regression test",
   });
 }
 
@@ -54,7 +54,7 @@ test("published nested DigestAlgorithm forgery is rejected by the installed veri
 });
 
 test("counterfactual: reverting only the guard in a temporary copy restores the exploit", () => {
-  const scratch = mkdtempSync(join(tmpdir(), "morse-forge-control-"));
+  const scratch = mkdtempSync(join(tmpdir(), "amund-forge-control-"));
   try {
     // Never modify installed dependencies or the pnpm shared store.
     cpSync(dirname(require.resolve("node-forge/package.json")), scratch, { recursive: true });
@@ -82,7 +82,7 @@ for (const exponent of [3, 65537]) {
   test(`valid RSA SHA-1/SHA-256 signatures verify with exponent ${exponent}`, () => {
     const keys = keyPair(exponent);
     for (const algorithm of ["sha1", "sha256"]) {
-      const message = "Morse valid signature regression";
+      const message = "Amund valid signature regression";
       const signature = keys.privateKey.sign(forge.md[algorithm].create().update(message));
       const digest = forge.md[algorithm].create().update(message).digest().getBytes();
       assert.equal(keys.publicKey.verify(digest, signature), true);
@@ -124,7 +124,7 @@ test("valid SHA-256 DigestAlgorithm with absent optional NULL is still accepted"
 
 test("certificate verification preserves valid chains and rejects a damaged signature", () => {
   const keys = keyPair();
-  const pems = selfsigned.generate([{ name: "commonName", value: "morse-regression.invalid" }], {
+  const pems = selfsigned.generate([{ name: "commonName", value: "amund-regression.invalid" }], {
     keySize: 2048,
     algorithm: "sha256",
   });
@@ -145,7 +145,7 @@ test("Expo certificate validation and manifest signing preserve key-match checks
     expo.convertCertificateToCertificatePEM(cert),
   );
   assert.doesNotThrow(() => expo.validateSelfSignedCertificate(parsed, keys));
-  const message = Buffer.from("Morse test update manifest");
+  const message = Buffer.from("Amund test update manifest");
   const signature = expo.signBufferRSASHA256AndVerify(keys.privateKey, parsed, message);
   assert.equal(
     verify("sha256", message, keys.pem.publicKey, Buffer.from(signature, "base64")),

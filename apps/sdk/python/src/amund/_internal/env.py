@@ -4,16 +4,12 @@ The V2 SDK supports zero-setup integration: customer sets `AMUND_API_KEY`
 in their process environment, and the SDK auto-initializes on first use. This
 module centralizes the env-var contract so the rules stay in one place.
 
-Naming (Amund rebrand, 2026-11-25): every setting is read as ``AMUND_<NAME>``
-first and falls back to the pre-rename ``MORSE_<NAME>``, so existing
-deployments keep working unchanged. When both are set to non-empty values,
-``AMUND_<NAME>`` wins (a debug log notes the conflict once per name). An empty
-or whitespace-only value counts as unset, matching the rules below. Every read
-in the SDK goes through :func:`get`; do not call ``os.environ`` for an SDK
-setting anywhere else.
+Naming: every setting is read as ``AMUND_<NAME>``. Pre-rename prefixes are
+not read (removed in 0.10.0). An empty or whitespace-only value
+counts as unset, matching the rules below. Every read in the SDK goes through
+:func:`get`; do not call ``os.environ`` for an SDK setting anywhere else.
 
-Env vars (all optional unless noted; each one is also read under its legacy
-``MORSE_`` name):
+Env vars (all optional unless noted):
 - AMUND_API_KEY              — triggers auto-init when set; absent = SDK dormant
 - AMUND_ENDPOINT             — base URL or full ingest URL
 - AMUND_FLUSH_INTERVAL_SECONDS — override default 2.0s flush interval
@@ -24,7 +20,7 @@ Env vars (all optional unless noted; each one is also read under its legacy
                                  Local logging is unaffected — see SDKDIAG-10.
 - AMUND_DISABLE_AUTO_DETECT   — "1"/"true" skips Python sys.modules adapter scan
 - AMUND_INTERNAL_SOURCE       — opt-in resource-level tag emitted as the
-                                     `morse_ai.source` resource attribute on
+                                     `amund.source` resource attribute on
                                      every trace. Used by Amund's own
                                      internal services (copilot, investigator,
                                      refagent, ui-bot) so dashboards can
@@ -66,47 +62,27 @@ import os
 
 logger = logging.getLogger("amund._internal")
 
-#: Current prefix. Read first.
+#: Prefix of every SDK setting.
 PREFIX = "AMUND_"
-#: Pre-rename prefix. Still read as a fallback so existing deployments work.
-LEGACY_PREFIX = "MORSE_"
-
-_conflicts_logged: set[str] = set()
 
 
 def _suffix(name: str) -> str:
-    """``"MORSE_API_KEY"`` / ``"AMUND_API_KEY"`` / ``"API_KEY"`` -> ``"API_KEY"``."""
-    for prefix in (PREFIX, LEGACY_PREFIX):
-        if name.startswith(prefix):
-            return name[len(prefix) :]
+    """``"AMUND_API_KEY"`` / ``"API_KEY"`` -> ``"API_KEY"``."""
+    if name.startswith(PREFIX):
+        return name[len(PREFIX) :]
     return name
 
 
 def get(name: str, default: str = "") -> str:
-    """Raw value of an SDK setting, ``AMUND_`` first, ``MORSE_`` as fallback.
+    """Raw value of an SDK setting, read as ``AMUND_<NAME>``.
 
-    ``name`` may be given with either prefix or bare (``"API_KEY"``); the
-    lookup is the same. Returns the unmodified value of the winning variable,
-    or ``default`` when neither is set to a non-blank value.
+    ``name`` may be given with the prefix or bare (``"API_KEY"``); the lookup
+    is the same. Returns the unmodified value, or ``default`` when the
+    variable is unset or blank.
     """
-    suffix = _suffix(name)
-    current = os.environ.get(PREFIX + suffix, "")
-    legacy = os.environ.get(LEGACY_PREFIX + suffix, "")
-    if current.strip():
-        if legacy.strip() and legacy != current and suffix not in _conflicts_logged:
-            _conflicts_logged.add(suffix)
-            logger.debug(
-                "amund: %s%s and %s%s are both set and differ; using %s%s",
-                PREFIX,
-                suffix,
-                LEGACY_PREFIX,
-                suffix,
-                PREFIX,
-                suffix,
-            )
-        return current
-    if legacy.strip():
-        return legacy
+    value = os.environ.get(PREFIX + _suffix(name), "")
+    if value.strip():
+        return value
     return default
 
 
@@ -124,25 +100,24 @@ def _truthy(value: str | None) -> bool:
 
 
 def get_api_key() -> str | None:
-    """Return AMUND_API_KEY (or legacy MORSE_API_KEY), or None if unset/empty."""
+    """Return AMUND_API_KEY, or None if unset/empty."""
     value = get("API_KEY").strip()
     return value or None
 
 
 _INGEST_PATH = "/api/v1/traces/batch"
 
-# Production API host. api.amundai.com is the default since 0.9.1;
-# api.morseai.dev (the default from 0.8.1 to 0.9.0) is a permanent alias for the
-# same service, so an explicit MORSE_ENDPOINT pinned to it keeps working.
+# Production API host. api.amundai.com is the default since 0.9.1 and the only
+# built-in host since 0.10.0.
 DEFAULT_API_HOST = "api.amundai.com"
 DEFAULT_ENDPOINT = f"https://{DEFAULT_API_HOST}{_INGEST_PATH}"
 # Every host that serves the production API. Used where the SDK has to recognise
 # its own backend (HTTP auto-capture never traces the SDK's own POSTs).
-PROD_API_HOSTS: frozenset[str] = frozenset({"api.amundai.com", "api.morseai.dev"})
+PROD_API_HOSTS: frozenset[str] = frozenset({"api.amundai.com"})
 
 
 def get_endpoint() -> str | None:
-    """Return the resolved ingest URL from AMUND_ENDPOINT / MORSE_ENDPOINT, or None.
+    """Return the resolved ingest URL from AMUND_ENDPOINT, or None.
 
     Accepts either a bare base URL (https://api.amundai.com) or the full
     ingest URL — both resolve to the same endpoint.
@@ -275,7 +250,7 @@ def is_legacy_transport() -> bool:
 
 
 # Detection order for the deployed git revision (ATTR-06), after the explicit
-# ``AMUND_GIT_REVISION`` (legacy ``MORSE_GIT_REVISION``) override a Docker build
+# ``AMUND_GIT_REVISION`` override a Docker build
 # injects (``ARG GIT_SHA`` -> ``ENV AMUND_GIT_REVISION=$GIT_SHA``) when neither a
 # CI variable nor a ``.git`` directory is present in the runtime image.
 _GIT_REVISION_ENV_VARS = (
@@ -291,7 +266,7 @@ _GIT_REVISION_ENV_VARS = (
 def get_git_revision() -> str | None:
     """Auto-detect git commit SHA. Never raises.
 
-    Priority: ``AMUND_GIT_REVISION`` (or legacy ``MORSE_GIT_REVISION``) ->
+    Priority: ``AMUND_GIT_REVISION`` ->
     GitHub -> GitLab -> Railway -> Vercel -> Render -> Heroku
     (``SOURCE_VERSION``) -> ``git rev-parse HEAD``.
     Returns None silently if no source is available.

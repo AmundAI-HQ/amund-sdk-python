@@ -2,7 +2,7 @@
 
 Real ``openai`` SDK (``AzureOpenAI`` / ``AsyncAzureOpenAI``), HTTP mocked with
 ``httpx.MockTransport``. No key, no network. Shapes follow what Azure returned
-on 2026-11-04 (deployment ``morse-hr-mini`` -> ``gpt-4.1-mini-2025-04-14``,
+on 2026-11-04 (deployment ``amund-hr-mini`` -> ``gpt-4.1-mini-2025-04-14``,
 api-version ``2025-04-01-preview``):
 
 - Responses API: ``response.model`` is the *deployment name* (also on every
@@ -26,9 +26,9 @@ httpx = pytest.importorskip("httpx")
 from amund import tracing  # noqa: E402
 from amund.adapters import openai as av_openai  # noqa: E402
 
-_DEPLOYMENT = "morse-hr-mini"
+_DEPLOYMENT = "amund-hr-mini"
 _SERVED = "gpt-4.1-mini-2025-04-14"
-_ENDPOINT = "https://morse-testbed.openai.azure.com"
+_ENDPOINT = "https://amund-testbed.openai.azure.com"
 _API_VERSION = "2025-04-01-preview"
 _HEADERS = {"x-ms-served-model": _SERVED, "x-ms-region": "East US 2"}
 

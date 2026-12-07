@@ -82,11 +82,11 @@ logger = logging.getLogger("amund")
 
 # AGE-240: framework auto-discovery tag emitted via the thread-local set
 # around every intercepted ``messages.create``. Read at trace emission time
-# by ``TracedRun`` to stamp ``resource["morse_ai.framework"]``.
+# by ``TracedRun`` to stamp ``resource["amund.framework"]``.
 _FRAMEWORK_NAME = "anthropic"
 
 # Sentinel attribute we set on the target module to mark it instrumented.
-_INSTALL_FLAG = "_morse_ai_installed"
+_INSTALL_FLAG = "_amund_installed"
 
 # Cached references to the originals so uninstall() can restore them.
 _original_create = None
@@ -109,12 +109,12 @@ _CONTENT_BYTE_CAP = 4096
 # context manager OR by calling `wrap(client, summarize=True)`. Defaults
 # False so existing callers see zero behavior change.
 _summarize_mode: ContextVar[bool] = ContextVar(
-    "morse_ai_anthropic_summarize_mode", default=False
+    "amund_anthropic_summarize_mode", default=False
 )
 
 # Marker attribute we set on the wrapper class instance so `wrap()` is
 # idempotent — wrapping an already-wrapped client is a no-op.
-_WRAPPED_MARKER = "_morse_ai_wrapped"
+_WRAPPED_MARKER = "_amund_wrapped"
 
 # Generic TypeVar so static type-checkers see ``wrap(Anthropic()) -> Anthropic``
 # (we hand back a structural look-alike, not the literal Anthropic class).
@@ -881,7 +881,7 @@ def _inside_framework_llm_span() -> bool:
     """True when the innermost open span is already an ``llm`` span.
 
     MHQ-1415: a framework that owns the model call (LangChain's
-    ``ChatAnthropic`` under ``MorseCallbackHandler``) opens its own ``llm``
+    ``ChatAnthropic`` under ``AmundCallbackHandler``) opens its own ``llm``
     span and records the tokens from the response. The zero-code Anthropic
     patch underneath must not record the same call a second time. MHQ-133:
     the same holds when a framework marks itself the LLM owner (Strands'
@@ -1752,7 +1752,7 @@ def is_installed() -> bool:
     return getattr(anthropic, _INSTALL_FLAG, False)
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.anthropic.install")
+@absorb_errors(fingerprint="amund.adapters.anthropic.install")
 def install() -> bool:
     """Monkey-patch the Anthropic SDK class so every client is instrumented.
 
@@ -1846,7 +1846,7 @@ def install() -> bool:
     return True
 
 
-@absorb_errors(fingerprint="morse_ai.adapters.anthropic.uninstall")
+@absorb_errors(fingerprint="amund.adapters.anthropic.uninstall")
 def uninstall() -> None:
     """Restore the original Anthropic methods. Idempotent."""
     global _original_create, _original_acreate, _original_stream, _original_astream

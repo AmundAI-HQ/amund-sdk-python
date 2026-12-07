@@ -1,7 +1,7 @@
-"""Strands Agents adapter (MHQ-133): Strands' own OTel spans reach Morse.
+"""Strands Agents adapter (MHQ-133): Strands' own OTel spans reach Amund.
 
 Real ``strands-agents`` with a scripted in-process model (no Bedrock, no
-keys). Spans are captured through the Morse OTel engine's in-memory recorder,
+keys). Spans are captured through the Amund OTel engine's in-memory recorder,
 so nothing is dialed.
 """
 
@@ -141,7 +141,7 @@ def _by_op(spans: list[ReadableSpan]) -> dict[str, list[ReadableSpan]]:
 
 
 @pytest.mark.req("MHQ-133")
-def test_zero_code_agent_spans_reach_the_morse_provider(engine):
+def test_zero_code_agent_spans_reach_the_amund_provider(engine):
     model = _ScriptedModel([_tool_turn(), _text_turn("AAPL is 42")])
     agent = Agent(model=model, tools=[get_price], name="pricer", callback_handler=None)
     result = agent("price of AAPL?")
@@ -164,7 +164,7 @@ def test_zero_code_agent_spans_reach_the_morse_provider(engine):
     scope = spans[0].instrumentation_scope
     assert scope.name == "strands.telemetry.tracer"
     assert scope.version and scope.version != "unknown"
-    # Resource is the Morse engine's (service.name pinned, not Strands').
+    # Resource is the Amund engine's (service.name pinned, not Strands').
     assert spans[0].resource.attributes["service.name"] == "unknown_service"
     from amund._version import __version__
 
@@ -227,13 +227,13 @@ class _ListExporter(SpanExporter):
 
 
 @pytest.mark.req("MHQ-133")
-def test_app_owned_provider_keeps_its_spans_and_morse_gets_a_copy(engine, monkeypatch):
+def test_app_owned_provider_keeps_its_spans_and_amund_gets_a_copy(engine, monkeypatch):
     app_exporter = _ListExporter()
     app_provider = TracerProvider()
     app_provider.add_span_processor(SimpleSpanProcessor(app_exporter))
     monkeypatch.setattr(trace_api, "get_tracer_provider", lambda: app_provider)
-    morse_exporter = _ListExporter()
-    monkeypatch.setattr(engine, "exporter", morse_exporter)
+    amund_exporter = _ListExporter()
+    monkeypatch.setattr(engine, "exporter", amund_exporter)
 
     tracer = st_tracer.get_tracer()
     span = tracer.start_model_invoke_span(messages=[], model_id="m")
@@ -249,9 +249,9 @@ def test_app_owned_provider_keeps_its_spans_and_morse_gets_a_copy(engine, monkey
     app_provider.force_flush()
 
     assert {s.name for s in app_exporter.spans} == {"chat", "other"}
-    assert [s.name for s in morse_exporter.spans] == ["chat"]
-    assert morse_exporter.spans[0] is not app_exporter.spans[0]
-    # Not on the Morse provider: no double export.
+    assert [s.name for s in amund_exporter.spans] == ["chat"]
+    assert amund_exporter.spans[0] is not app_exporter.spans[0]
+    # Not on the Amund provider: no double export.
     assert _recorded(engine) == []
 
 

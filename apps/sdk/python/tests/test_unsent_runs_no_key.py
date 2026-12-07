@@ -1,6 +1,6 @@
 """MHQ-1787 — a run opened with no API key says so, loudly, once, at exit.
 
-With no ``MORSE_API_KEY`` and no ``init()``, ``with amund.run(...)`` keeps
+With no ``AMUND_API_KEY`` and no ``init()``, ``with amund.run(...)`` keeps
 returning a real-looking trace id (unchanged on purpose) while nothing is sent.
 The first-use "SDK calls are silent no-ops" warning is easy to miss, so a single
 warning at interpreter exit names how many runs were not sent. No new public
@@ -32,7 +32,7 @@ for i in range({runs}):
 
 
 def _run_child(runs: int, **env_overrides: str) -> subprocess.CompletedProcess[str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("MORSE_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("AMUND_")}
     env.update(env_overrides)
     return subprocess.run(  # noqa: S603
         [sys.executable, "-c", _CHILD.format(src=_SRC, runs=runs)],
@@ -58,7 +58,7 @@ def test_unsent_runs_warn_once_at_exit_and_keep_trace_id():
 
 
 def test_no_exit_warning_when_disabled_on_purpose():
-    proc = _run_child(2, MORSE_DISABLED="1")
+    proc = _run_child(2, AMUND_DISABLED="1")
     assert proc.returncode == 0
     assert "not sent: no API key" not in proc.stderr
 
@@ -66,8 +66,8 @@ def test_no_exit_warning_when_disabled_on_purpose():
 def test_no_exit_warning_when_a_key_is_set():
     proc = _run_child(
         1,
-        MORSE_API_KEY="test-key",  # pragma: allowlist secret
-        MORSE_ENDPOINT="http://localhost:0",
+        AMUND_API_KEY="test-key",  # pragma: allowlist secret
+        AMUND_ENDPOINT="http://localhost:0",
     )
     assert proc.returncode == 0
     assert "not sent: no API key" not in proc.stderr

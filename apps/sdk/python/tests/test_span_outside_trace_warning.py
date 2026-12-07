@@ -68,7 +68,7 @@ def test_span_outside_trace_is_still_a_no_op(caplog):
 
 def test_no_warning_inside_a_run(caplog, monkeypatch):
     """The common, correct usage must stay quiet."""
-    monkeypatch.setenv("MORSE_DISABLED", "1")
+    monkeypatch.setenv("AMUND_DISABLED", "1")
     with (
         caplog.at_level(logging.WARNING, logger="amund"),
         amund.run("agent"),

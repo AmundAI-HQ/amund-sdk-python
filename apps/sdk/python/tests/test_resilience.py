@@ -1,4 +1,4 @@
-"""Tests proving zero-impact degradation when Morse API is down.
+"""Tests proving zero-impact degradation when Amund API is down.
 
 SDK guarantee: if the backend is unreachable, the user's agent continues
 running with zero exceptions and zero latency impact.

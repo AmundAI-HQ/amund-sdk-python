@@ -1,8 +1,8 @@
-"""Every OTLP attribute the SDK emits is under ``amund.*`` (no ``morse.*``).
+"""Every OTLP attribute the SDK emits is under ``amund.*``.
 
-Founder decision 2026-11-27: the former ``morse.<suffix>`` span/resource keys
-are emitted as ``amund.<suffix>`` ONLY (no double emission). The server reads
-``amund.*`` first and falls back to ``morse.*`` for older SDKs.
+Since 0.9.1 the span/resource keys are emitted as ``amund.<suffix>`` only, and
+since 0.10.0 the resource inputs (framework, source, app) are ``amund`` names
+too. The old-to-new table lives in the CHANGELOG (0.9.1 and 0.10.0 entries).
 """
 
 from __future__ import annotations
@@ -15,32 +15,39 @@ import amund
 from amund._internal.redaction import RedactionConfig
 from amund.otel_provider import emit_trace_entry, get_engine
 
-# old key -> new key; also rendered as a table in the README / CHANGELOG.
-KEY_MAP = {
-    "morse.span_type": "amund.span_type",
-    "morse.cost_usd": "amund.cost_usd",
-    "morse.input_data": "amund.input_data",
-    "morse.output_data": "amund.output_data",
-    "morse.context_segments": "amund.context_segments",
-    "morse.metadata.topic": "amund.metadata.topic",
-    "morse.agent": "amund.agent",
-    "morse.agent_version": "amund.agent_version",
-    "morse.identity_source": "amund.identity_source",
-    "morse.app": "amund.app",
-    "morse.thread_id": "amund.thread_id",
-    "morse.user_id": "amund.user_id",
-    "morse.user_metadata": "amund.user_metadata",
-    "morse.outcome.success": "amund.outcome.success",
-    "morse.outcome.label": "amund.outcome.label",
-    "morse.record_key.order_id": "amund.record_key.order_id",
-    "morse.framework": "amund.framework",
-    "morse.source": "amund.source",
-    "morse.prompt.name": "amund.prompt.name",
-    "morse.prompt.version": "amund.prompt.version",
-    "morse.prompt.link_source": "amund.prompt.link_source",
-    "morse.exception_type": "amund.exception_type",
-    "morse.error_message": "amund.error_message",
+# Pre-rename namespaces. Kept here (and only here) so their absence stays
+# pinned by a test.
+_REMOVED_NAMESPACES = ("morse.", "morse_ai.")
+
+EXPECTED_KEYS = {
+    "amund.span_type",
+    "amund.cost_usd",
+    "amund.input_data",
+    "amund.output_data",
+    "amund.context_segments",
+    "amund.metadata.topic",
+    "amund.agent",
+    "amund.agent_version",
+    "amund.identity_source",
+    "amund.app",
+    "amund.thread_id",
+    "amund.user_id",
+    "amund.user_metadata",
+    "amund.outcome.success",
+    "amund.outcome.label",
+    "amund.record_key.order_id",
+    "amund.framework",
+    "amund.source",
+    "amund.prompt.name",
+    "amund.prompt.version",
+    "amund.prompt.link_source",
+    "amund.exception_type",
+    "amund.error_message",
 }
+
+
+def _removed(keys) -> list[str]:
+    return [k for k in keys if k.startswith(_REMOVED_NAMESPACES)]
 
 
 @pytest.fixture
@@ -90,7 +97,7 @@ def _entry(trace_id: str) -> dict:
             "agent_version": "1.2.3",
             "status": "failed",
             "started_at": "2026-01-01T00:00:00+00:00",
-            "metadata": {"identity_source": "explicit", "morse_app": "app1"},
+            "metadata": {"identity_source": "explicit", "amund_app": "app1"},
             "thread_id": "th",
             "user_id": "u1",
             "user_metadata": {"plan": "pro"},
@@ -99,7 +106,7 @@ def _entry(trace_id: str) -> dict:
             "record_keys": {"order_id": "5"},
         },
         "spans": [span],
-        "resource": {"morse_ai.framework": "fw", "morse_ai.source": "src"},
+        "resource": {"amund.framework": "fw", "amund.source": "src"},
         "prompts": [],
     }
 
@@ -112,16 +119,16 @@ def _root_attrs(engine, trace_id: str) -> dict:
     return dict(spans[0].attributes)
 
 
-def test_exact_amund_keys_and_no_morse_keys(engine):
+def test_exact_amund_keys_and_no_removed_keys(engine):
     trace_id = uuid.uuid4().hex
     entry = _entry(trace_id)
     emit_trace_entry(entry)
     attrs = _root_attrs(engine, trace_id)
     # prompt attrs ride a prompt ref; covered separately below.
-    expected = {v for k, v in KEY_MAP.items() if not k.startswith("morse.prompt.")}
-    got = {k for k in attrs if k.startswith("amund.") or k.startswith("morse.")}
+    expected = {k for k in EXPECTED_KEYS if not k.startswith("amund.prompt.")}
+    got = {k for k in attrs if k.startswith("amund.")}
     assert got == expected
-    assert not [k for k in attrs if k.startswith("morse.")]
+    assert not _removed(attrs)
     assert attrs["amund.outcome.success"] is True
     assert attrs["amund.agent"] == "a1"
     assert attrs["amund.app"] == "app1"
@@ -134,7 +141,7 @@ def test_prompt_keys_are_amund(engine):
     attrs = _root_attrs(engine, r.trace_id)
     assert attrs["amund.prompt.name"] == "triage"
     assert attrs["amund.prompt.version"] == 3
-    assert not [k for k in attrs if k.startswith("morse.")]
+    assert not _removed(attrs)
 
 
 def test_resource_attrs_are_amund(monkeypatch, engine):
@@ -163,7 +170,7 @@ def test_resource_attrs_are_amund(monkeypatch, engine):
     res = dict(root.resource.attributes)
     assert res["amund.sdk.version"] == __version__
     assert res["amund.process.service_name"] == "proc"
-    assert not [k for k in res if k.startswith("morse.")]
+    assert not _removed(res)
 
 
 def test_batched_export_keeps_namespace(engine):
@@ -176,4 +183,4 @@ def test_batched_export_keeps_namespace(engine):
     assert len(spans) == 5
     for s in spans:
         assert "amund.agent" in s.attributes
-        assert not [k for k in s.attributes if k.startswith("morse.")]
+        assert not _removed(s.attributes)

@@ -15,7 +15,7 @@ synchronously in the caller's context while the matching `__exit__` runs inside
 the coroutine returned by `_traced_runner_call`. Every span from the next
 `Runner.run()` onward was then appended to an already-sent trace and silently
 dropped: 28 of 33 conversations lost in the dogfood run that found this, with
-no error at any log level, including `MORSE_SDK_DEBUG=1`.
+no error at any log level, including `AMUND_SDK_DEBUG=1`.
 
 The leak cannot be prevented. The fix makes it harmless, which is the same
 guard `adapters/langchain.py` already carries — the adapter that dropped
