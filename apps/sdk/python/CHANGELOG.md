@@ -11,7 +11,35 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
-## [0.10.0] — unreleased
+## [0.11.0rc2] — unreleased
+
+### Added
+
+- **`record_outcome_by_key()`** reports a business outcome (a refund paid, a ticket closed) against a
+  record key such as `order_id`, without needing a trace id. It takes one event or a list, and
+  splits a list into requests of at most 100 events. It never raises; it returns `None` on failure.
+  It calls `POST /api/v1/outcomes/by-key`.
+- **Opt-in W3C process baggage.** `inject_process_baggage(headers)` writes the active run's
+  `process_id` and record keys into a `baggage` header (`amund.process_id`,
+  `amund.record_key.<type>`). `extract_process_baggage(headers)` reads them on the receiving side
+  and links them to the active run, and stamps `amund.process_id`. Amund never adds `baggage` by itself, because it travels to every
+  downstream service. Call the helper only on trusted internal hops. Unrelated `baggage` members
+  are kept. The constants `W3C_BAGGAGE_HEADER`, `BAGGAGE_PROCESS_ID_KEY` and
+  `BAGGAGE_RECORD_KEY_PREFIX` are exported.
+
+### Fixed
+
+- **`record_outcome_by_key()` no longer drops an outcome on one transient error.** Each request now
+  retries on HTTP 5xx, 429 (waiting for `Retry-After`, capped at 2 seconds) and network errors.
+  There are 3 attempts in all and under 5 seconds of waiting. Other 4xx errors are not retried.
+- **Every event now carries an `event_id`.** If you do not pass one, the SDK generates one before
+  the first attempt and reuses it on each retry. The server ignores a repeated `event_id`, so a
+  retry never writes an outcome twice. An `event_id` you pass is kept as is.
+- **Failures are easier to read.** The warning now includes the HTTP status and the first 200
+  characters of the response body (for example the API's 422 message). When a later chunk of a
+  batch fails, the warning says how many events were already written.
+
+## [0.10.0] — 2026-12-06
 
 **Breaking: every Morse name is now Amund, with no aliases.** 0.10.0 completes the move from Morse to
 Amund that 0.9.1 started. The old public names, environment variables and wire names are removed, not

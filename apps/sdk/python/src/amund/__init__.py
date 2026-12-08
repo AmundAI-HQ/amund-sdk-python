@@ -656,8 +656,16 @@ def record_outcome_by_key(
     ``init(endpoint=...)``, or ``AMUND_ENDPOINT`` (handling bare origins and
     full ``/traces/batch`` or ``/v1/traces`` ingest URLs).
 
+    Every event gets an ``event_id`` (a random UUID hex) if you did not pass
+    one, and the SDK keeps it fixed across retries so the server writes each
+    outcome once. Transient errors (HTTP 5xx, 429 and network errors) are
+    retried up to 3 attempts in all, with a few seconds of backoff at most.
+    Other 4xx errors are not retried. Failures are logged as warnings with the
+    status and the start of the response body.
+
     Non-invasive: returns ``None`` (never raises) when ``AMUND_DISABLED`` is
-    set, no API key is configured, or the request fails. Mirrors TypeScript's
+    set, no API key is configured, or the request still fails after retries.
+    Mirrors TypeScript's
     ``amund.recordOutcomeByKey()``.
     """
     if env.is_disabled():
