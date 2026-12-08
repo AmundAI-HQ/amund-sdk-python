@@ -391,3 +391,63 @@ class TestSecretAssignmentIsUnconditional:
             amund.init(api_key="mhq_test\nkey")  # pragma: allowlist secret
         with pytest.raises(ValueError, match="whitespace or control"):
             amund.init(api_key="mhq_test key")  # pragma: allowlist secret
+
+
+class TestAuthRejectedRateLimit:
+    """amund-agile#453: 401/403 warnings are rate-limited to once per process."""
+
+    def test_record_drop_auth_rejected_warns_once_per_process(self, caplog):
+        with caplog.at_level(logging.WARNING, logger="amund._internal"):
+            for _ in range(10):
+                diagnostics.record_drop(
+                    diagnostics.REASON_AUTH_REJECTED, "span", 2, status=401
+                )
+                diagnostics.record_drop(
+                    diagnostics.REASON_AUTH_REJECTED, "trace", 1, status=401
+                )
+
+        warnings = [
+            r
+            for r in caplog.records
+            if r.levelno == logging.WARNING and "rejected the API key" in r.getMessage()
+        ]
+        assert len(warnings) == 1
+        assert "401" in warnings[0].getMessage()
+        assert diagnostics._drain_counters() == [
+            {
+                "reason": diagnostics.REASON_AUTH_REJECTED,
+                "category": "span",
+                "quantity": 20,
+            },
+            {
+                "reason": diagnostics.REASON_AUTH_REJECTED,
+                "category": "trace",
+                "quantity": 10,
+            },
+        ]
+
+    def test_diagnostics_endpoint_401_warns_once_per_process(self, caplog, monkeypatch):
+        import httpx
+
+        monkeypatch.setenv("AMUND_API_KEY", "av_bad_key")
+        monkeypatch.setenv("AMUND_ENDPOINT", "https://example.test")
+
+        sender = diagnostics._get_sender()
+        assert sender is not None
+        monkeypatch.setattr(
+            sender._client,
+            "post",
+            lambda *a, **kw: httpx.Response(401),
+        )
+
+        with caplog.at_level(logging.WARNING, logger="amund._internal"):
+            sender._post([{"kind": "error", "fingerprint": "test.401"}])
+            sender._post([{"kind": "error", "fingerprint": "test.401.again"}])
+
+        warnings = [
+            r
+            for r in caplog.records
+            if r.levelno == logging.WARNING
+            and "rejected the API key (401)" in r.getMessage()
+        ]
+        assert len(warnings) == 1

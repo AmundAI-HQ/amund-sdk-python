@@ -425,6 +425,9 @@ class TestDeliveryReasonCodes:
         self, mock_endpoint, fast_backoff, caplog, status
     ):
         """A wrong key reads as a rejected key, never as a network fault."""
+        from amund._internal import diagnostics
+
+        diagnostics._reset_for_testing()
         mock_endpoint.post(ENDPOINT).mock(
             return_value=httpx.Response(status, text="no")
         )
@@ -439,6 +442,7 @@ class TestDeliveryReasonCodes:
                 )
             finally:
                 transport.shutdown()
+                diagnostics._reset_for_testing()
         text = " ".join(r.getMessage() for r in caplog.records)
         assert (
             f"amund: Amund rejected the API key ({status}): 1 trace(s) dropped." in text
