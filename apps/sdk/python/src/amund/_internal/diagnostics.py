@@ -82,6 +82,9 @@ _rate_buckets: dict[str, deque[float]] = defaultdict(deque)
 _LOCAL_LOG_WINDOW_SECONDS = 60.0
 _LOCAL_LOG_LIMIT_PER_WINDOW = 10
 _local_log_buckets: dict[str, deque[float]] = defaultdict(deque)
+#: 401/403 auth-rejection warning is rate-limited to once per process so a
+#: revoked/invalid key surfaces a clear clue without flooding logs (amund-agile#453).
+_auth_rejected_warned = False
 
 # --- Payload caps (mirror apps/api/apps/diagnostics/schemas.py) -------------
 MAX_STACK_ENTRIES = 64
@@ -354,6 +357,16 @@ def _drop_message(reason: str, category: str, quantity: int, status: int | None)
     )
 
 
+def _claim_auth_rejected_warning() -> bool:
+    """Return True at most once per process for a 401/403 auth warning."""
+    global _auth_rejected_warned
+    with _rate_lock:
+        if _auth_rejected_warned:
+            return False
+        _auth_rejected_warned = True
+        return True
+
+
 def record_drop(
     reason: str, category: str, quantity: int = 1, *, status: int | None = None
 ) -> None:
@@ -370,7 +383,11 @@ def record_drop(
             _counters[(reason, category)] += quantity
         # SDKDIAG-10: delivery loss is what the customer's on-call most needs,
         # so it is WARNING locally even though it is only a counter on the wire.
-        if _check_bucket(
+        # 401/403 auth failures are rate-limited to once per process (amund-agile#453).
+        if reason == REASON_AUTH_REJECTED:
+            if _claim_auth_rejected_warning():
+                logger.warning("%s", _drop_message(reason, category, quantity, status))
+        elif _check_bucket(
             _local_log_buckets,
             f"drop:{reason}:{category}",
             _LOCAL_LOG_LIMIT_PER_WINDOW,
@@ -692,6 +709,13 @@ class _DiagnosticsSender:
             return
         with contextlib.suppress(Exception):
             set_level(response.headers.get("X-Amund-Diagnostics"))
+        if response.status_code in (401, 403) and _claim_auth_rejected_warning():
+            logger.warning(
+                "amund: Amund rejected the API key (%d): diagnostics could not be "
+                "delivered. Check AMUND_API_KEY or get a new key in "
+                "Settings → API keys.",
+                response.status_code,
+            )
         self._record_result(response.status_code < 400)
 
     def shutdown(self) -> None:
@@ -836,10 +860,11 @@ def drain_for_shutdown() -> None:
 
 def _reset_for_testing() -> None:
     """Reset module state for tests. Private."""
-    global _sender, _level
+    global _sender, _level, _auth_rejected_warned
     with _rate_lock:
         _rate_buckets.clear()
         _local_log_buckets.clear()
+        _auth_rejected_warned = False
     with _counters_lock:
         _counters.clear()
     global _unsent_no_key_runs
