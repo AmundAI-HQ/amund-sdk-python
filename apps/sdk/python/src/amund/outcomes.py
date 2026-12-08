@@ -26,6 +26,9 @@ from amund.transport import _backoff_delay, _parse_retry_after
 
 logger = logging.getLogger("amund")
 
+#: Indirection so tests can stub the retry wait without patching time.sleep.
+_sleep = time.sleep
+
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
@@ -229,7 +232,7 @@ def _post_with_retry(
             delay = max(delay, min(retry_after, _RETRY_AFTER_MAX_SECONDS))
         delay = min(delay, _RETRY_SLEEP_BUDGET_SECONDS - slept)
         if delay > 0:
-            time.sleep(delay)
+            _sleep(delay)
             slept += delay
     raise AssertionError("unreachable")  # pragma: no cover
 

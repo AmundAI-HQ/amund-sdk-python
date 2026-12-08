@@ -29,7 +29,7 @@ _OUTCOMES_URL = f"{_BASE_URL}/api/v1/outcomes/by-key"
 def _no_retry_sleep(monkeypatch):
     """Keep retry backoff out of test wall time; record the sleeps."""
     sleeps: list[float] = []
-    monkeypatch.setattr("amund.outcomes.time.sleep", sleeps.append)
+    monkeypatch.setattr("amund.outcomes._sleep", sleeps.append)
     return sleeps
 
 
