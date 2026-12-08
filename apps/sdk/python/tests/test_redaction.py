@@ -554,6 +554,9 @@ def test_pattern_keys_are_canonical_order() -> None:
         "phone_e164",
         "ssn_us",
         "ip_address",
+        "aadhaar_in",
+        "pan_in",
+        "upi_in",
         "secret_assignment",
     )
 
@@ -643,3 +646,33 @@ def test_provider_key_parity_table_is_not_empty() -> None:
     rows = _load_provider_key_rows()
     assert any(r["input"] != r["expected_output"] for r in rows)
     assert any(r["input"] == r["expected_output"] for r in rows)
+
+
+def test_secret_assignment_preserves_json_structure() -> None:
+    """amund-agile#446: unquoted secret_assignment must not eat JSON delimiters."""
+    config = RedactionConfig.build(enabled=True)
+    raw = json.dumps({"sample": {"k": "password=hunter2"}, "ok": True})
+    redacted = redact_string(raw, config)
+    assert json.loads(redacted) == {"sample": {"k": "[REDACTED:secret]"}, "ok": True}
+    assert config.redact_value({"sample": {"k": "password=hunter2"}}) == {
+        "sample": {"k": "[REDACTED:secret]"}
+    }
+
+
+def test_india_pii_pack_opt_in_only() -> None:
+    """amund-agile#451: India PII patterns are off by default, opt-in only."""
+    from amund._internal.redaction import INDIA_PII_PATTERNS
+
+    default_cfg = RedactionConfig.build(enabled=True)
+    text = "aadhaar 2341-2345-1235 pan ABCDE1234F upi user.name@okaxis"
+    assert redact_string(text, default_cfg) == text
+
+    india_cfg = RedactionConfig(
+        enabled=True,
+        enabled_patterns=frozenset(INDIA_PII_PATTERNS),
+    )
+    assert (
+        redact_string(text, india_cfg)
+        == "aadhaar [REDACTED:aadhaar] pan [REDACTED:pan] upi [REDACTED:upi]"
+    )
+    assert redact_string("bad 234123451234", india_cfg) == "bad 234123451234"
