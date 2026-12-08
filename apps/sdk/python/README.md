@@ -253,6 +253,41 @@ with amund.run(
 
 Outside an open trace, `link_record()` and `set_prompt()` do nothing.
 
+## Reporting outcomes by record key
+
+When a business outcome lands after the run is over (a refund paid, a ticket
+closed), report it against the record key you linked above. No trace id needed.
+
+```python
+amund.record_outcome_by_key(
+    key_type="zendesk_ticket",
+    key_value=4812,
+    success=True,
+    outcome="refunded",
+)
+```
+
+- Pass `events=[{...}, ...]` to send many. They are sent in requests of at most 100.
+- The SDK retries transient errors (HTTP 5xx, 429 and network errors), 3 attempts
+  in all. It never retries a 4xx such as 422.
+- Every event gets an `event_id`. Pass your own to dedupe on your side; otherwise
+  the SDK generates one and keeps it the same on every retry, so a retry never
+  writes the outcome twice.
+- It never raises. On failure it logs a warning and returns `None`.
+
+## Passing process context between services (opt-in)
+
+To carry the run's `process_id` and record keys to another of your services,
+add them to the W3C `baggage` header yourself. Amund never does this
+automatically, because `baggage` travels to every service the request reaches.
+Use it only on trusted internal calls.
+
+```python
+headers = amund.inject_process_baggage({})   # in the calling service
+# ... send `headers` with your internal request ...
+amund.extract_process_baggage(request_headers)  # in the receiving service
+```
+
 ## Fetching hosted prompts
 
 ```python

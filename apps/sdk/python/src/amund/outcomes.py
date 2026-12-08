@@ -12,6 +12,9 @@ audit trails distinguish SDK by-key reports from external webhooks.
 
 from __future__ import annotations
 
+import logging
+import time
+import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -19,6 +22,12 @@ from urllib.parse import urlsplit
 import httpx
 
 from amund._version import __version__
+from amund.transport import _backoff_delay, _parse_retry_after
+
+logger = logging.getLogger("amund")
+
+#: Indirection so tests can stub the retry wait without patching time.sleep.
+_sleep = time.sleep
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -33,6 +42,18 @@ DEFAULT_OUTCOME_SOURCE = "sdk_by_key"
 DEFAULT_OUTCOME_TIMEOUT_SECONDS = 10.0
 
 _OUTCOMES_BY_KEY_PATH = "/api/v1/outcomes/by-key"
+
+#: Total attempts per by-key POST (first try plus retries).
+_MAX_POST_ATTEMPTS = 3
+
+#: Upper bound on total time spent sleeping between retries of one POST.
+_RETRY_SLEEP_BUDGET_SECONDS = 4.5
+
+#: Cap on a single ``Retry-After`` wait (the transport's own cap is longer).
+_RETRY_AFTER_MAX_SECONDS = 2.0
+
+#: How much of an error response body is logged.
+_LOG_BODY_CHARS = 200
 
 #: Known ingest path suffixes stripped when deriving the REST base URL (longest first).
 _KNOWN_INGEST_SUFFIXES: tuple[str, ...] = (
@@ -159,6 +180,73 @@ def serialize_outcome_event(
     return wire
 
 
+def _is_retryable_status(status: int) -> bool:
+    return status == 429 or status >= 500
+
+
+def _post_with_retry(
+    client: httpx.Client,
+    url: str,
+    body: dict[str, Any],
+    headers: dict[str, str],
+) -> httpx.Response:
+    """POST once, retrying transient failures; return the 2xx response.
+
+    Retries 5xx, 429 (honouring a capped ``Retry-After``) and transport
+    errors, up to ``_MAX_POST_ATTEMPTS`` attempts and a total sleep budget of
+    ``_RETRY_SLEEP_BUDGET_SECONDS``. Other 4xx are never retried. On final
+    failure the status and the first 200 characters of the body are logged and
+    the error is raised. Safe because every event carries a fixed ``event_id``
+    the server dedups on.
+    """
+    slept = 0.0
+    for attempt in range(1, _MAX_POST_ATTEMPTS + 1):
+        retry_after: float | None = None
+        try:
+            resp = client.post(url, json=body, headers=headers)
+        except httpx.TransportError as exc:
+            if attempt >= _MAX_POST_ATTEMPTS:
+                logger.warning(
+                    "amund: record_outcome_by_key failed after %d attempts: %s",
+                    attempt,
+                    exc,
+                )
+                raise
+        else:
+            if resp.is_success:
+                return resp
+            if not _is_retryable_status(resp.status_code) or (
+                attempt >= _MAX_POST_ATTEMPTS
+            ):
+                logger.warning(
+                    "amund: record_outcome_by_key got HTTP %d after %d attempt(s): %s",
+                    resp.status_code,
+                    attempt,
+                    resp.text[:_LOG_BODY_CHARS],
+                )
+                resp.raise_for_status()
+            if resp.status_code == 429:
+                retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
+        delay = _backoff_delay(attempt)
+        if retry_after is not None:
+            delay = max(delay, min(retry_after, _RETRY_AFTER_MAX_SECONDS))
+        delay = min(delay, _RETRY_SLEEP_BUDGET_SECONDS - slept)
+        if delay > 0:
+            _sleep(delay)
+            slept += delay
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _with_event_id(event: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a copy of ``event`` with an ``event_id`` (generated if missing)."""
+    out = dict(event)
+    existing = out.get("event_id", out.get("eventId"))
+    if existing is None or (isinstance(existing, str) and not existing.strip()):
+        out.pop("eventId", None)
+        out["event_id"] = uuid.uuid4().hex
+    return out
+
+
 def send_record_outcomes_by_key(
     *,
     endpoint: str,
@@ -174,6 +262,11 @@ def send_record_outcomes_by_key(
     Chunking: when ``events`` is given, batches are split into chunks of at
     most :data:`MAX_OUTCOME_EVENTS_PER_BATCH` (100) events per request and
     their ``results`` lists are merged in order.
+
+    Every event gets an ``event_id`` (a random UUID hex, 32 chars; the API
+    allows up to 128) before chunking, so a retried request replays the same
+    ids and the server dedups. Transient errors are retried per request; see
+    :func:`_post_with_retry`.
     """
     url = f"{derive_rest_base_url(endpoint)}{_OUTCOMES_BY_KEY_PATH}"
     headers = {
@@ -183,7 +276,7 @@ def send_record_outcomes_by_key(
     }
 
     if events is not None:
-        event_list = list(events)
+        event_list = [_with_event_id(ev) for ev in events]
         if not event_list:
             return {"results": []}
         all_results: list[dict[str, Any]] = []
@@ -196,8 +289,17 @@ def send_record_outcomes_by_key(
                 body: dict[str, Any] = {"events": chunk}
                 if dry_run:
                     body["dry_run"] = True
-                resp = client.post(url, json=body, headers=headers)
-                resp.raise_for_status()
+                try:
+                    resp = _post_with_retry(client, url, body, headers)
+                except Exception:
+                    if all_results:
+                        logger.warning(
+                            "amund: record_outcome_by_key batch failed; "
+                            "%d of %d events were already written",
+                            len(all_results),
+                            len(event_list),
+                        )
+                    raise
                 data = resp.json()
                 chunk_results = data.get("results")
                 if isinstance(chunk_results, list):
@@ -207,10 +309,11 @@ def send_record_outcomes_by_key(
     if single_event is None:
         raise ValueError("amund: provide either a single event or events=[...]")
 
-    body = serialize_outcome_event(single_event, default_source=default_source)
+    body = serialize_outcome_event(
+        _with_event_id(single_event), default_source=default_source
+    )
     if dry_run:
         body["dry_run"] = True
     with httpx.Client(timeout=timeout) as client:
-        resp = client.post(url, json=body, headers=headers)
-        resp.raise_for_status()
+        resp = _post_with_retry(client, url, body, headers)
         return dict(resp.json())
