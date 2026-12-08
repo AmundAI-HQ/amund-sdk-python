@@ -370,3 +370,24 @@ class TestSecretAssignmentIsUnconditional:
         monkeypatch.setattr(tracing, "_redaction_config", None, raising=False)
         msg = "usage input_tokens=100 output_tokens=50 max_tokens=4096"
         assert diagnostics._redacted_message(ValueError(msg)) == msg
+
+    def test_bearer_header_values_are_scrubbed(self, monkeypatch):
+        """amund-agile#446: httpx Illegal header value errors must not echo the key."""
+        from amund import tracing
+
+        monkeypatch.setattr(tracing, "_redaction_config", None, raising=False)
+        err = ValueError("Illegal header value b'Bearer mhq_bad\\nkey_value'")
+        out = diagnostics._redacted_message(err)
+        assert "mhq_bad" not in out
+        assert "[REDACTED:secret]" in out
+
+    def test_init_rejects_whitespace_or_control_chars_in_api_key(self):
+        """amund-agile#446: init() rejects keys with whitespace/control chars."""
+        import pytest
+
+        import amund
+
+        with pytest.raises(ValueError, match="whitespace or control"):
+            amund.init(api_key="mhq_test\nkey")  # pragma: allowlist secret
+        with pytest.raises(ValueError, match="whitespace or control"):
+            amund.init(api_key="mhq_test key")  # pragma: allowlist secret

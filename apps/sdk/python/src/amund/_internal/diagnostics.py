@@ -238,6 +238,14 @@ def _redacted_message(error: BaseException) -> str:
             redacted = config.redact_value(raw)
             raw = redacted if isinstance(redacted, str) else str(redacted)
         raw = _SECRET_ASSIGNMENT_RE.sub(_SECRET_ASSIGNMENT_REPLACEMENT, raw)
+        # Scrub Authorization / Bearer header values even when no `authorization:`
+        # prefix is present (e.g. httpx `Illegal header value b'Bearer ...'`).
+        raw = re.sub(
+            r"(?i)(b?['\"]bearer\s+)[^'\"]+(['\"])",
+            r"\1[REDACTED:secret]\2",
+            raw,
+        )
+        raw = re.sub(r"(?i)\bbearer\s+\S+", "Bearer [REDACTED:secret]", raw)
     except Exception:  # noqa: BLE001 — never send unredacted on a redactor fault
         return "<redaction unavailable>"
     return raw[:MAX_MESSAGE_CHARS]

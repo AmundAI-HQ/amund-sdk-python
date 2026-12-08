@@ -77,6 +77,21 @@ _PATTERN_SOURCES: dict[str, str] = {
         r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}"
         r"|(?:[A-F0-9]{1,4}:){2,7}[A-F0-9]{1,4})\b"
     ),
+    # India DPDP Act 2023 opt-in PII pack (default OFF).
+    "aadhaar_in": r"(?<!\d)[2-9]\d{3}(?:[ \-]\d{4}[ \-]\d{4}|\d{8})(?!\d)",
+    "pan_in": r"\b[A-Z]{5}[0-9]{4}[A-Z]\b",
+    "upi_in": (
+        r"\b[A-Za-z0-9._-]+@(?:"
+        r"ok(?:axis|hdfcbank|icici|sbi)|ybl|ibl|axl|paytm|upi|apl|pingpay|"
+        r"icici|sbi|hdfcbank|axisbank|kotak|indus|federal|yesbank|barodampay|"
+        r"aubank|idfcbank|rbl|hsbc|citi|dbs|sc|jupiteraxis|slice|ikwik|"
+        r"airtel|jio|postbank|freecharge|mobikwik|amazonpay|rapl|"
+        r"waaxis|wahdfcbank|waicici|wasbi|pnb|boi|cnrb|unionbank|indianbank|"
+        r"kvb|sib|bandhan|equitas|mahb|tjsb|dlb|kbl|ujjivan|fbl|payzapp|"
+        r"abfspay|fam|naviaxis|ptaxis|pthdfc|ptsbi|ptyes|yapl|superyes|"
+        r"timecosmos|tapicici"
+        r")\b(?!\.[A-Za-z])"
+    ),
     # MHQ-973 — key-context secret assignment. Every pattern above is
     # VALUE-shaped: it recognises a credential by its own format. That cannot
     # catch `password=hunter2` — `hunter2` is an ordinary word, and only the KEY
@@ -95,7 +110,7 @@ _PATTERN_SOURCES: dict[str, str] = {
         r"access[-_]?token|refresh[-_]?token|id[-_]?token|session[-_]?token|"
         r"authorization|credentials?)[\"']?\s*[=:]"
         r"|\bsecret[\"']?\s*=)"
-        r"\s*(?:bearer\s+)?(?:\"[^\"]*\"|'[^']*'|\S+)"
+        r"\s*(?:bearer\s+)?(?:\"[^\"]*\"|'[^']*'|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
     ),
 }
 
@@ -109,6 +124,9 @@ _REPLACEMENTS: dict[str, str] = {
     "phone_e164": "[REDACTED:phone]",
     "ssn_us": "[REDACTED:ssn]",
     "ip_address": "[REDACTED:ip]",
+    "aadhaar_in": "[REDACTED:aadhaar]",
+    "pan_in": "[REDACTED:pan]",
+    "upi_in": "[REDACTED:upi]",
     "secret_assignment": "[REDACTED:secret]",
 }
 
@@ -122,6 +140,9 @@ PATTERN_KEYS: tuple[str, ...] = (
     "phone_e164",
     "ssn_us",
     "ip_address",
+    "aadhaar_in",
+    "pan_in",
+    "upi_in",
     # Last: the value-shaped patterns above are more specific, so a JWT inside
     # `authorization: Bearer eyJ...` gets its own tag before this one runs.
     "secret_assignment",
@@ -134,8 +155,11 @@ MANDATORY_PATTERNS: frozenset[str] = frozenset(
     {"api_key_prefixed", "jwt", "credit_card", "ssn_us"}
 )
 
+#: Opt-in India PII redaction pack (DPDP Act 2023).
+INDIA_PII_PATTERNS: frozenset[str] = frozenset({"aadhaar_in", "pan_in", "upi_in"})
+
 #: Patterns that ship disabled by default (opt-in).
-DEFAULT_OFF_PATTERNS: frozenset[str] = frozenset({"ip_address"})
+DEFAULT_OFF_PATTERNS: frozenset[str] = frozenset({"ip_address"}) | INDIA_PII_PATTERNS
 
 #: Cap on customer-supplied extra patterns (mirrors the server cap).
 MAX_EXTRA_PATTERNS: int = 10
@@ -156,7 +180,7 @@ DEPTH_MARKER: str = "[REDACTED:depth]"
 # Pre-compile the canonical patterns once at module import.
 # ``api_key_prefixed`` is case-sensitive, like the server's (the Resend branch
 # needs a real uppercase letter; ``AKIA`` is a literal prefix).
-_CASE_SENSITIVE_PATTERNS = frozenset({"api_key_prefixed"})
+_CASE_SENSITIVE_PATTERNS = frozenset({"api_key_prefixed", "pan_in"})
 _COMPILED: dict[str, re.Pattern[str]] = {
     key: re.compile(
         _PATTERN_SOURCES[key],
@@ -192,6 +216,49 @@ def _luhn_valid(digits: str) -> bool:
                 d -= 9
         total += d
     return total % 10 == 0
+
+
+# ---------------------------------------------------------------------------
+# Verhoeff validator (Indian Aadhaar)
+# ---------------------------------------------------------------------------
+
+_VERHOEFF_D = (
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+    (1, 2, 3, 4, 0, 6, 7, 8, 9, 5),
+    (2, 3, 4, 0, 1, 7, 8, 9, 5, 6),
+    (3, 4, 0, 1, 2, 8, 9, 5, 6, 7),
+    (4, 0, 1, 2, 3, 9, 5, 6, 7, 8),
+    (5, 9, 8, 7, 6, 0, 4, 3, 2, 1),
+    (6, 5, 9, 8, 7, 1, 0, 4, 3, 2),
+    (7, 6, 5, 9, 8, 2, 1, 0, 4, 3),
+    (8, 7, 6, 5, 9, 3, 2, 1, 0, 4),
+    (9, 8, 7, 6, 5, 4, 3, 2, 1, 0),
+)
+_VERHOEFF_P = (
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+    (1, 5, 7, 6, 2, 8, 3, 0, 9, 4),
+    (5, 8, 0, 3, 7, 9, 6, 1, 4, 2),
+    (8, 9, 1, 6, 0, 4, 3, 5, 2, 7),
+    (9, 4, 5, 3, 1, 2, 6, 8, 7, 0),
+    (4, 2, 8, 6, 5, 7, 3, 9, 0, 1),
+    (2, 7, 9, 3, 8, 0, 6, 4, 1, 5),
+    (7, 0, 4, 6, 9, 1, 3, 2, 5, 8),
+)
+
+
+def _verhoeff_valid(digits: str) -> bool:
+    """Return True iff 12 decimal digits pass the Verhoeff checksum."""
+    if (
+        not digits
+        or not digits.isdigit()
+        or len(digits) != 12
+        or digits[0] in ("0", "1")
+    ):
+        return False
+    c = 0
+    for i, ch in enumerate(reversed(digits)):
+        c = _VERHOEFF_D[c][_VERHOEFF_P[i % 8][ord(ch) - ord("0")]]
+    return c == 0
 
 
 # ---------------------------------------------------------------------------
@@ -356,6 +423,8 @@ def redact_string(s: str, config: RedactionConfig) -> str:
             )
             if key == "credit_card":
                 shielded = compiled.sub(_credit_card_sub, shielded)
+            elif key == "aadhaar_in":
+                shielded = compiled.sub(_aadhaar_sub, shielded)
             else:
                 shielded = compiled.sub(replacement, shielded)
             out = _unshield_ids(shielded, protected) if protected else shielded
@@ -376,7 +445,9 @@ def redact_string(s: str, config: RedactionConfig) -> str:
 # shielded. Only the digit-run patterns below are shielded: API-key, JWT and
 # secret patterns always see the full text, so a key whose body is hex is
 # still redacted.
-_ID_SHIELDED_PATTERNS = frozenset({"credit_card", "phone_us", "phone_e164", "ssn_us"})
+_ID_SHIELDED_PATTERNS = frozenset(
+    {"credit_card", "phone_us", "phone_e164", "ssn_us", "aadhaar_in"}
+)
 # Never shields part of an email address (local part or domain label), so the
 # email pattern still sees the whole address.
 _ID_TOKEN = re.compile(
@@ -411,6 +482,15 @@ def _credit_card_sub(match: re.Match[str]) -> str:
     digits = "".join(ch for ch in raw if ch.isdigit())
     if _luhn_valid(digits):
         return _REPLACEMENTS["credit_card"]
+    return raw
+
+
+def _aadhaar_sub(match: re.Match[str]) -> str:
+    """Replace the match only if its digit-only form passes Verhoeff."""
+    raw = match.group(0)
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    if _verhoeff_valid(digits):
+        return _REPLACEMENTS["aadhaar_in"]
     return raw
 
 

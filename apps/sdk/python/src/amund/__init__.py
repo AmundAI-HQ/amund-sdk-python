@@ -376,6 +376,10 @@ def init(
     if not isinstance(resolved_key, str) or not resolved_key.strip():
         _warn_no_api_key(explicit=api_key is not None)
         return
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in resolved_key):
+        raise ValueError(
+            "amund: AMUND_API_KEY must not contain whitespace or control characters"
+        )
 
     # Validate redaction config BEFORE the absorb_errors-wrapped body runs.
     # Misconfiguration is a programming error at app startup, not a runtime
