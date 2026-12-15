@@ -25,7 +25,11 @@ from amund._internal import env as _env
 
 DEFAULT_AGENT_NAME = "default-agent"
 
-# Entry names that identify a launcher, not an agent.
+# Entry names that identify a launcher or SDK boot script, not an agent.
+_BOOT_ENTRY_NAMES = frozenset(
+    {"morse_boot", "amund_boot", "sdk_boot", "morse-boot", "amund-boot"}
+)
+
 _GENERIC_ENTRY_NAMES = frozenset(
     {
         "python",
@@ -41,8 +45,14 @@ _GENERIC_ENTRY_NAMES = frozenset(
         "py.test",
         "__main__",
         "__init__",
+        *_BOOT_ENTRY_NAMES,
     }
 )
+
+
+def is_boot_span_name(name: str | None) -> bool:
+    """True when ``name`` is an SDK boot sentinel (never emit as type=agent)."""
+    return bool(name) and name.strip().lower() in _BOOT_ENTRY_NAMES
 
 
 def _clean(value: object) -> str | None:

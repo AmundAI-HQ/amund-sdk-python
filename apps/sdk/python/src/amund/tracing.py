@@ -921,9 +921,13 @@ def trace_agent(name_or_func=None):
             state.framework = _get_av_fw()
             token = _active_trace.set(state)
 
+            from amund._internal.agent_name import is_boot_span_name
+
             root_span = SpanData(
                 trace_id=trace_id,
-                type=SpanType.AGENT,
+                type=SpanType.CUSTOM
+                if is_boot_span_name(agent_name)
+                else SpanType.AGENT,
                 name=agent_name,
             )
             start_mono = time.monotonic()
@@ -1177,9 +1181,13 @@ class TracedRun:
         self._apply_attribution(self._state)
         self._token = _active_trace.set(self._state)
 
+        from amund._internal.agent_name import is_boot_span_name
+
         self._root_span = SpanData(
             trace_id=trace_id,
-            type=SpanType.AGENT,
+            type=SpanType.CUSTOM
+            if is_boot_span_name(self._agent_name)
+            else SpanType.AGENT,
             name=self._agent_name,
         )
         self._start_mono = time.monotonic()
