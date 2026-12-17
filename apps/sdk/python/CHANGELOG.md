@@ -11,6 +11,12 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Fixed
+
+- **SDK boot scripts are no longer reported as agents.** A run named after a boot script
+  (`morse_boot`, `amund_boot`, `sdk_boot`) sends its root span as `custom`, not `agent`, and those
+  script names are never used as the default agent name.
+
 ## [0.11.0] — 2026-12-08
 
 Stable release of the release candidate below, with no code changes. Accepted on dev on

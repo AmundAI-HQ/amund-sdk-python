@@ -48,6 +48,7 @@ from amund._internal.agent_name import (
     SOURCE_FRAMEWORK,
     SOURCE_RUN,
     identity_legacy,
+    is_boot_span_name,
     resolve_agent_identity,
 )
 from amund._internal.attribution import (
@@ -536,6 +537,11 @@ def _finalize_span(
 _PROVIDER_ERROR_MAX_CHARS = 1000
 
 
+def root_span_type(name: str | None) -> SpanType:
+    """Root span type: an SDK boot script is never reported as an agent."""
+    return SpanType.CUSTOM if is_boot_span_name(name) else SpanType.AGENT
+
+
 def provider_error_metadata(exc: BaseException) -> dict[str, Any]:
     """HTTP status and provider error text of a failed model call (MHQ-1921).
 
@@ -921,13 +927,9 @@ def trace_agent(name_or_func=None):
             state.framework = _get_av_fw()
             token = _active_trace.set(state)
 
-            from amund._internal.agent_name import is_boot_span_name
-
             root_span = SpanData(
                 trace_id=trace_id,
-                type=SpanType.CUSTOM
-                if is_boot_span_name(agent_name)
-                else SpanType.AGENT,
+                type=root_span_type(agent_name),
                 name=agent_name,
             )
             start_mono = time.monotonic()
@@ -1181,13 +1183,9 @@ class TracedRun:
         self._apply_attribution(self._state)
         self._token = _active_trace.set(self._state)
 
-        from amund._internal.agent_name import is_boot_span_name
-
         self._root_span = SpanData(
             trace_id=trace_id,
-            type=SpanType.CUSTOM
-            if is_boot_span_name(self._agent_name)
-            else SpanType.AGENT,
+            type=root_span_type(self._agent_name),
             name=self._agent_name,
         )
         self._start_mono = time.monotonic()
