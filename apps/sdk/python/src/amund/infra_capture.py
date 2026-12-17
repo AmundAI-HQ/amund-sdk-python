@@ -62,6 +62,12 @@ _in_db_span: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "amund_in_db_span", default=False
 )
 
+# True while an outbound HTTP / vector-store span from this module is open,
+# so `requests` calling `urllib3` underneath records the call once (amund-agile#576).
+_in_http_span: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "amund_in_http_span", default=False
+)
+
 
 class _NoSpan:
     """Stand-in returned when a call is over the cap. Same surface the capture
@@ -675,12 +681,96 @@ def _record_http_response(http_span, response) -> None:
     try:
         code = getattr(response, "status_code", None)
         if not isinstance(code, int):
+            code = getattr(response, "status", None)  # urllib3.HTTPResponse
+        if not isinstance(code, int):
             return
         http_span.set_metadata("http.status_code", code)
         if _is_http_error_status(code):
             http_span.mark_failed(f"HTTP {code}")
     except Exception:  # noqa: BLE001 — capture must never break the request
         pass
+
+
+def _is_inside_framework_retriever() -> bool:
+    """True while a LangChain or LangGraph retriever span is already open on
+    the active trace, so direct HTTP vector-store capture suppresses duplicate
+    recording (amund-agile#576)."""
+    try:
+        state = get_active_trace()
+        if state is None:
+            return False
+        if getattr(state, "retriever_runs", None):
+            return True
+        for open_span in getattr(state, "span_stack", ()):
+            if getattr(open_span, "type", None) in (
+                SpanType.RETRIEVER,
+                SpanType.MEMORY,
+            ):
+                return True
+        return False
+    except Exception:  # noqa: BLE001 — capture must never break customer code
+        return False
+
+
+def _classify_vector_store(host: str | None, url_or_path: Any) -> str | None:
+    """Return 'retrieval', 'store', or None using the shared HTTP classifier."""
+    try:
+        if not host:
+            return None
+        from urllib.parse import urlparse
+
+        from amund.instrumentation.http_classifier import classify_http_span
+
+        raw = str(url_or_path or "")
+        path = urlparse(raw).path if "://" in raw else raw
+        return classify_http_span(str(host), path)
+    except Exception:  # noqa: BLE001 — capture must never break customer code
+        return None
+
+
+class _VectorSpanContext:
+    """Thin wrapper around a `span(...)` context manager that stamps
+    `memory_type` and `memory_op_type` once `__enter__` opens the span."""
+
+    def __init__(self, inner: Any, mem_type: str, op_type: str) -> None:
+        self._inner = inner
+        self._mem_type = mem_type
+        self._op_type = op_type
+
+    def __enter__(self) -> Any:
+        sp = self._inner.__enter__()
+        try:
+            sp.set_metadata("memory_type", self._mem_type)
+            sp.set_metadata("memory_op_type", self._op_type)
+        except Exception:  # noqa: BLE001
+            pass
+        return sp
+
+    def __exit__(self, *exc: Any) -> Any:
+        return self._inner.__exit__(*exc)
+
+
+def _open_outbound_span(method: Any, host: str | None, url_or_path: Any) -> Any:
+    """Open either a vector-store span (retriever/memory) or a plain http span.
+
+    Returns ``_NO_SPAN`` when a framework retriever (LangChain/LangGraph) is
+    already recording the retrieval call, or when the per-trace cap is hit.
+    """
+    mem_type = _classify_vector_store(host, url_or_path)
+    if mem_type in ("retrieval", "store"):
+        if _is_inside_framework_retriever():
+            return _NO_SPAN
+        if _over_cap("http"):
+            return _NO_SPAN
+        span_type = (
+            SpanType.RETRIEVER.value
+            if mem_type == "retrieval"
+            else SpanType.MEMORY.value
+        )
+        op_type = "retrieve" if mem_type == "retrieval" else "extract"
+        traced = span(_http_span_name(str(method or "GET"), host), span_type=span_type)
+        return _VectorSpanContext(traced, mem_type, op_type)
+    return _http_span(_http_span_name(str(method or "GET"), host))
 
 
 def _wrap_httpx() -> bool:
@@ -695,38 +785,50 @@ def _wrap_httpx() -> bool:
     async_send = httpx.AsyncClient.send
 
     def send(self, request, *args, **kwargs):  # type: ignore[no-untyped-def]
-        if get_active_trace() is None:
+        if get_active_trace() is None or _in_http_span.get():
             return sync_send(self, request, *args, **kwargs)
         host = getattr(getattr(request, "url", None), "host", None)
         if _host_excluded(host):
             return sync_send(self, request, *args, **kwargs)
-        with _http_span(_http_span_name(request.method, host)) as http_span:
-            _record_http_request(
-                http_span,
-                request.method,
-                getattr(request, "url", None),
-                (getattr(request, "extensions", None) or {}).get("timeout"),
-            )
-            response = sync_send(self, request, *args, **kwargs)
-            _record_http_response(http_span, response)
-            return response
+        token = _in_http_span.set(True)
+        try:
+            with _open_outbound_span(
+                request.method, host, getattr(request, "url", None)
+            ) as http_span:
+                _record_http_request(
+                    http_span,
+                    request.method,
+                    getattr(request, "url", None),
+                    (getattr(request, "extensions", None) or {}).get("timeout"),
+                )
+                response = sync_send(self, request, *args, **kwargs)
+                _record_http_response(http_span, response)
+                return response
+        finally:
+            _in_http_span.reset(token)
 
     async def asend(self, request, *args, **kwargs):  # type: ignore[no-untyped-def]
-        if get_active_trace() is None:
+        if get_active_trace() is None or _in_http_span.get():
             return await async_send(self, request, *args, **kwargs)
         host = getattr(getattr(request, "url", None), "host", None)
         if _host_excluded(host):
             return await async_send(self, request, *args, **kwargs)
-        with _http_span(_http_span_name(request.method, host)) as http_span:
-            _record_http_request(
-                http_span,
-                request.method,
-                getattr(request, "url", None),
-                (getattr(request, "extensions", None) or {}).get("timeout"),
-            )
-            response = await async_send(self, request, *args, **kwargs)
-            _record_http_response(http_span, response)
-            return response
+        token = _in_http_span.set(True)
+        try:
+            with _open_outbound_span(
+                request.method, host, getattr(request, "url", None)
+            ) as http_span:
+                _record_http_request(
+                    http_span,
+                    request.method,
+                    getattr(request, "url", None),
+                    (getattr(request, "extensions", None) or {}).get("timeout"),
+                )
+                response = await async_send(self, request, *args, **kwargs)
+                _record_http_response(http_span, response)
+                return response
+        finally:
+            _in_http_span.reset(token)
 
     _http_originals["httpx"] = (httpx, sync_send, async_send)
     httpx.Client.send = send
@@ -746,26 +848,75 @@ def _wrap_requests() -> bool:
     orig_send = requests.sessions.Session.send
 
     def send(self, request, **kwargs):  # type: ignore[no-untyped-def]
-        if get_active_trace() is None:
+        if get_active_trace() is None or _in_http_span.get():
             return orig_send(self, request, **kwargs)
         host = urlparse(getattr(request, "url", "") or "").hostname
         if _host_excluded(host):
             return orig_send(self, request, **kwargs)
-        with _http_span(
-            _http_span_name(getattr(request, "method", "GET"), host)
-        ) as http_span:
-            _record_http_request(
-                http_span,
-                getattr(request, "method", "GET"),
-                getattr(request, "url", None),
-                kwargs.get("timeout"),
-            )
-            response = orig_send(self, request, **kwargs)
-            _record_http_response(http_span, response)
-            return response
+        token = _in_http_span.set(True)
+        try:
+            with _open_outbound_span(
+                getattr(request, "method", "GET"), host, getattr(request, "url", None)
+            ) as http_span:
+                _record_http_request(
+                    http_span,
+                    getattr(request, "method", "GET"),
+                    getattr(request, "url", None),
+                    kwargs.get("timeout"),
+                )
+                response = orig_send(self, request, **kwargs)
+                _record_http_response(http_span, response)
+                return response
+        finally:
+            _in_http_span.reset(token)
 
     _http_originals["requests"] = (requests.sessions.Session, orig_send)
     requests.sessions.Session.send = send
+    return True
+
+
+def _wrap_urllib3() -> bool:
+    """Wrap urllib3.HTTPConnectionPool.urlopen so clients that use urllib3 directly
+    (e.g. pinecone >=3.0 REST) are captured. Guarded by `_in_http_span` so calls
+    made via `requests` (which delegates to urllib3) are never double-recorded."""
+    try:
+        import urllib3
+    except Exception:
+        return False
+    if "urllib3" in _http_originals:
+        return True
+
+    orig_urlopen = urllib3.HTTPConnectionPool.urlopen
+
+    def urlopen(self, method, url, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if get_active_trace() is None or _in_http_span.get():
+            return orig_urlopen(self, method, url, *args, **kwargs)
+        host = getattr(self, "host", None)
+        if _host_excluded(host):
+            return orig_urlopen(self, method, url, *args, **kwargs)
+        scheme = getattr(self, "scheme", "http")
+        port = getattr(self, "port", None)
+        port_part = f":{port}" if port else ""
+        full_url = (
+            url if "://" in str(url or "") else f"{scheme}://{host}{port_part}{url}"
+        )
+        token = _in_http_span.set(True)
+        try:
+            with _open_outbound_span(method, host, url) as http_span:
+                _record_http_request(
+                    http_span,
+                    method,
+                    full_url,
+                    kwargs.get("timeout"),
+                )
+                response = orig_urlopen(self, method, url, *args, **kwargs)
+                _record_http_response(http_span, response)
+                return response
+        finally:
+            _in_http_span.reset(token)
+
+    _http_originals["urllib3"] = (urllib3.HTTPConnectionPool, orig_urlopen)
+    urllib3.HTTPConnectionPool.urlopen = urlopen
     return True
 
 
@@ -803,6 +954,8 @@ def enable_http_capture(extra_excluded_hosts: list[str] | None = None) -> list[s
         wrapped.append("httpx")
     if _wrap_requests():
         wrapped.append("requests")
+    if _wrap_urllib3():
+        wrapped.append("urllib3")
     if wrapped:
         logger.info("amund: in-process HTTP capture enabled for %s", ", ".join(wrapped))
     return wrapped
@@ -819,6 +972,10 @@ def disable_http_capture() -> None:
     if requests_entry:
         session_cls, orig_send = requests_entry
         session_cls.send = orig_send
+    urllib3_entry = _http_originals.pop("urllib3", None)
+    if urllib3_entry:
+        pool_cls, orig_urlopen = urllib3_entry
+        pool_cls.urlopen = orig_urlopen
     _excluded_hosts.clear()
     _excluded_hosts.update(_DEFAULT_EXCLUDED_HOSTS)
 
