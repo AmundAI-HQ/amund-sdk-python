@@ -18,7 +18,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from amund._internal import env as _env
 from amund._internal.redaction import RedactionConfig
-from amund.spans import SpanData, SpanType
+from amund.spans import SpanData
 from amund.tracing import (
     _send_trace,
     _set_agent_version,
@@ -29,6 +29,7 @@ from amund.tracing import (
     _set_service_version,
     _set_source,
     _set_transport,
+    root_span_type,
 )
 from amund.transport import BatchTransport
 
@@ -278,7 +279,7 @@ class _Client:
         now = datetime.now(UTC).isoformat()
         resolved_status = "failed" if error_message else status
 
-        span = SpanData(trace_id=trace_id, type=SpanType.AGENT, name=agent)
+        span = SpanData(trace_id=trace_id, type=root_span_type(agent), name=agent)
         span.ended_at = now
         span.status = resolved_status
         span.duration_ms = duration_ms
