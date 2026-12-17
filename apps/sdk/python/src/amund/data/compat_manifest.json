@@ -5,18 +5,18 @@
       {
         "version_range": ">=0.3,<0.5",
         "id": "chroma_v4",
-        "status": "unsupported",
+        "status": "partial",
         "detection": "http",
         "endpoint_patterns": ["/api/v1/collections"],
-        "note": "Direct calls are not captured yet; use via LangChain/LangGraph retriever callbacks"
+        "note": "HTTP client/server mode captured (query/add/upsert); in-process EphemeralClient/PersistentClient makes no HTTP calls (use LangChain/LangGraph callbacks or amund.span(type='retriever'))"
       },
       {
         "version_range": ">=0.5",
         "id": "chroma_v5",
-        "status": "unsupported",
+        "status": "partial",
         "detection": "http",
         "endpoint_patterns": ["/api/v2/tenants"],
-        "note": "Direct calls are not captured yet (and in-process Ephemeral/PersistentClient makes no HTTP calls); use via LangChain/LangGraph retriever callbacks"
+        "note": "HttpClient/AsyncHttpClient captured via httpx (query/add/upsert); in-process EphemeralClient/PersistentClient makes no HTTP calls (use LangChain/LangGraph callbacks or amund.span(type='retriever'))"
       }
     ]
   },
@@ -26,16 +26,16 @@
       {
         "version_range": ">=3.0",
         "id": "pinecone_v3",
-        "status": "unsupported",
+        "status": "partial",
         "detection": "http",
-        "note": "Direct calls are not captured yet (gRPC client is also not captured); use via LangChain/LangGraph retriever callbacks"
+        "note": "REST mode captured via urllib3 (/query, /vectors/upsert, /records/namespaces/...); PineconeGRPC (gRPC) is unsupported"
       },
       {
         "version_range": ">=2.0,<3.0",
         "id": "pinecone_v2",
-        "status": "unsupported",
+        "status": "partial",
         "detection": "http",
-        "note": "Direct calls are not captured yet"
+        "note": "HTTP-level only; no query text, documents, vectors or keys captured"
       }
     ]
   },
@@ -47,7 +47,7 @@
         "id": "weaviate_v4",
         "status": "unsupported",
         "detection": "grpc",
-        "note": "Weaviate v4 uses gRPC by default for queries/batches; direct calls are not captured"
+        "note": "Weaviate v4 uses gRPC by default for queries/batches which HTTP hooks cannot see; only explicit REST (/v1/graphql, /v1/objects) is captured"
       }
     ]
   },
@@ -57,9 +57,9 @@
       {
         "version_range": ">=1.0",
         "id": "qdrant_v1",
-        "status": "unsupported",
+        "status": "partial",
         "detection": "http",
-        "note": "Direct calls are not captured yet (gRPC mode prefer_grpc=True is also not captured); use via LangChain/LangGraph retriever callbacks"
+        "note": "HTTP mode (prefer_grpc=False) captured via httpx (/points/query, /points/search, /points); prefer_grpc=True (gRPC) is unsupported"
       }
     ]
   },
@@ -71,7 +71,7 @@
         "id": "mem0_cloud",
         "status": "unsupported",
         "detection": "import",
-        "note": "No Mem0 adapter is implemented yet (tracked separately)"
+        "note": "No Mem0 adapter is implemented yet (tracked in amund-agile#3)"
       }
     ]
   },
@@ -83,7 +83,7 @@
         "id": "mem0_oss",
         "status": "unsupported",
         "detection": "import",
-        "note": "No Mem0 adapter is implemented yet (tracked separately)"
+        "note": "No Mem0 adapter is implemented yet (tracked in amund-agile#3)"
       }
     ]
   },
