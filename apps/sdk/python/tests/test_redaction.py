@@ -208,6 +208,23 @@ class TestIpPattern:
             == "Request from [REDACTED:ip] yesterday"
         )
 
+    def test_ipv6_redacted(self, all_patterns_config: RedactionConfig) -> None:
+        assert (
+            redact_string(
+                "From 2001:db8::1 and fe80::1ff:fe23:4567:890a", all_patterns_config
+            )
+            == "From [REDACTED:ip] and [REDACTED:ip]"
+        )
+
+    def test_clock_times_not_redacted(
+        self, all_patterns_config: RedactionConfig
+    ) -> None:
+        # amund-agile#603: "12:00:00" matched the old IPv6 branch.
+        text = (
+            '{"date": "2026-12-19 12:00:00"} at 23:59:59.123, 2026-12-07T15:00:00.000Z'
+        )
+        assert redact_string(text, all_patterns_config) == text
+
 
 # ---------------------------------------------------------------------------
 # Multi-pattern + structural cases
