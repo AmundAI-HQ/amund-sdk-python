@@ -141,3 +141,101 @@ def test_wp8_mythos_cache_write_is_priced():
         cache_write_tokens=1_000_000,
     )
     assert cost == pytest.approx(12.5)
+
+
+class TestGeminiTierNeverCrossed:
+    """DevFest 2026-12: "gemini-3.5-flash" was billed at the "gemini-3.5-flash-lite"
+    rate by the reverse (alias -> longer key) match. Unpriced beats wrongly priced."""
+
+    def test_flash_is_not_priced_as_flash_lite(self):
+        assert get_model_pricing("gemini-3.5-flash") is None
+        assert get_model_pricing("gemini-3.5-flash-lite")["input_per_mtok"] == 0.3
+
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "gemini-3",  # family name: never priced as gemini-3-flash
+            "gemini-4",  # never priced as gemini-4-argon/carbon/neon/hydrogen
+            "gpt-5.6",  # never gpt-5.6-sol/terra/luna, nor gpt-5 (minor version)
+            "gemini-3.5-flash-lite-tts",
+            "gemini-3-pro-preview",  # no sourced price
+            "gemini-3.7-flash",  # not in the server catalog or Google's page
+            "gemini-flash-latest",  # Google does not document its target
+            "gemini-pro-latest",
+            "gemini-2.0-flash-lite",  # must not fall back to gemini-2.0-flash
+        ],
+    )
+    def test_unsourced_or_ambiguous_models_are_unpriced(self, model):
+        assert get_model_pricing(model) is None, model
+
+    @pytest.mark.parametrize(
+        "model",
+        [
+            "gemini-2.5-flash-image",
+            "gemini-2.5-flash-preview-tts",
+            "gemini-2.5-flash-native-audio-preview-12-2025",
+            "gemini-3.8-flash-tts",
+            "gemini-3.8-live",
+            "gemini-3.1-flash-image",
+        ],
+    )
+    def test_modality_variants_are_not_priced_as_the_text_model(self, model):
+        assert get_model_pricing(model) is None, model
+
+    @pytest.mark.parametrize(
+        ("model", "inp"),
+        [
+            ("gemini-3-flash-preview", 0.5),
+            ("gemini-3.1-pro-preview", 2.0),
+            ("gemini-3.1-pro-preview-customtools", 2.0),
+            ("gemini-2.5-flash-preview-09-2025", 0.3),
+            ("models/gemini-2.5-flash", 0.3),
+            ("vertex_ai/gemini-3.1-flash-lite", 0.25),
+        ],
+    )
+    def test_version_and_preview_suffixes_still_resolve(self, model, inp):
+        assert get_model_pricing(model)["input_per_mtok"] == inp
+
+    def test_reverse_alias_across_a_date_suffix_still_works(self, monkeypatch):
+        import amund.pricing as pricing_mod
+
+        table = {
+            "acme-1-20260101": {"input_per_mtok": 1.0, "output_per_mtok": 2.0},
+            "acme-1-lite-20260101": {"input_per_mtok": 0.1, "output_per_mtok": 0.2},
+        }
+        monkeypatch.setattr(pricing_mod, "_pricing_cache", table)
+        assert get_model_pricing("acme-1")["input_per_mtok"] == 1.0
+        assert get_model_pricing("acme-1-lite")["input_per_mtok"] == 0.1
+
+
+# Gemini rows: cached rates copied from the server catalog
+# (amund-api apps/api/apps/traces/data/model_pricing.json, develop 2026-12-17);
+# Gemini 4 Carbon/Neon/Hydrogen from Google's pricing page (2026-12-17).
+_GEMINI_ROWS = [
+    ("gemini-2.5-pro", 1.25, 10.0, 0.125),
+    ("gemini-2.5-flash", 0.3, 2.5, 0.03),
+    ("gemini-2.5-flash-lite", 0.1, 0.4, 0.01),
+    ("gemini-2.0-flash", 0.1, 0.4, None),  # server catalog has no cached rate
+    ("gemini-4-carbon", 4.0, 20.0, 0.2),
+    ("gemini-4-neon", 3.0, 15.0, 0.15),
+    ("gemini-4-hydrogen", 1.5, 7.5, 0.075),
+]
+
+
+@pytest.mark.parametrize(("model", "inp", "out", "cached"), _GEMINI_ROWS)
+def test_gemini_rows(model, inp, out, cached):
+    pricing = get_model_pricing(model)
+    assert pricing is not None, model
+    assert pricing["input_per_mtok"] == inp
+    assert pricing["output_per_mtok"] == out
+    assert pricing.get("cached_per_mtok") == cached
+
+
+def test_gemini_cached_tokens_use_the_cached_rate():
+    cost = calculate_cost(
+        input_tokens=1_000_000,
+        output_tokens=0,
+        model="gemini-2.5-flash",
+        cached_input_tokens=1_000_000,
+    )
+    assert cost == pytest.approx(0.03)

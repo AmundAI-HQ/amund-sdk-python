@@ -31,6 +31,15 @@ because they are released in lockstep. Expect the numbers to diverge.
   rejected at start-up.
 - **Redacting a secret inside JSON keeps the JSON valid.**
 - **The compatibility manifest lists only libraries the SDK captures.**
+- **Gemini cost accuracy.** A short model id no longer borrows a longer catalog key's price across a
+  tier word: `gemini-3.5-flash` was billed at the `gemini-3.5-flash-lite` rate. Reverse (alias)
+  matching now only crosses date/version/`-preview`/`-latest` suffixes, and forward matching rejects
+  modality variants (`-image`, `-tts`, `-audio`, `-live`, ...) and minor versions (`gpt-5.6` is not
+  `gpt-5`). Unmatched models stay unpriced.
+- **Gemini cached-input pricing.** `gemini-2.5-pro`, `gemini-2.5-flash` and `gemini-2.5-flash-lite`
+  now carry the server catalog's cached-input rates; added `gemini-4-carbon`, `gemini-4-neon` and
+  `gemini-4-hydrogen` from Google's published prices. `google-genai` is listed in the compat
+  manifest (generate_content traced; the 3.x Interactions API is not yet).
 - **SDK boot scripts are no longer reported as agents.** A run named after a boot script
   (`morse_boot`, `amund_boot`, `sdk_boot`) sends its root span as `custom`, not `agent`, and those
   script names are never used as the default agent name.

@@ -80,3 +80,11 @@ def test_vector_stores_and_mem0_manifest_matches_capture() -> None:
     for lib in ("langgraph", "langchain", "openai", "anthropic"):
         for adapter in manifest[lib]["adapters"]:
             assert adapter["status"] == "full"
+
+
+def test_google_genai_entry_is_honest_about_interactions() -> None:
+    adapter = get_library_status("google-genai", "3.11.1")
+    assert adapter is not None
+    assert adapter["id"] == "google_genai_v2"
+    assert adapter["status"] == "partial"
+    assert "interactions" in adapter["note"].lower()
