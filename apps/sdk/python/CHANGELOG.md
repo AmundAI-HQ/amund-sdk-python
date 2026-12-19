@@ -11,6 +11,13 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Async Azure OpenAI calls no longer crash on openai 3.x.** With `AsyncAzureOpenAI`, or `AsyncOpenAI`
+  pointed at an Azure host, every call raised `TypeError: object NoneType can't be used in 'await'
+expression` inside the app, whether Azure answered or refused. openai 3.x sends through `httpx2`, and
+  the SDK attached a sync response hook to its async client. Affects 0.10.0 to 0.12.0.
+
 ## [0.12.0] — 2026-12-19
 
 Stable release of the release candidate below, with no code changes. Accepted on dev on 2026-12-19:
