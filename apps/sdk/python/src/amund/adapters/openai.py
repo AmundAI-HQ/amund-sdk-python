@@ -574,12 +574,26 @@ def _capture_served_model(response: Any) -> None:
         slot["served_model"] = served
 
 
-def _sync_served_model_hook(response: Any) -> None:
-    _capture_served_model(response)
+class _Done:
+    """Awaitable no-op."""
+
+    def __await__(self) -> Any:
+        return iter(())
 
 
-async def _async_served_model_hook(response: Any) -> None:
+_DONE = _Done()
+
+
+def _served_model_hook(response: Any) -> _Done:
+    """Response hook for sync and async clients alike.
+
+    An async client awaits the result, a sync one ignores it, so nothing has to
+    work out which kind this is. openai 3.x sends through ``httpx2``, whose
+    ``AsyncClient`` is not an ``httpx.AsyncClient``: an isinstance check there
+    attached a sync hook, and every async Azure call raised TypeError.
+    """
     _capture_served_model(response)
+    return _DONE
 
 
 def _openai_client_of(resource: Any) -> Any:
@@ -611,17 +625,10 @@ def _ensure_served_model_hook(client: Any) -> None:
     if http is None or getattr(http, _AZURE_HOOK_MARKER, False):
         return
     try:
-        import httpx
-
         hooks = http.event_hooks
-        hook = (
-            _async_served_model_hook
-            if isinstance(http, httpx.AsyncClient)
-            else _sync_served_model_hook
-        )
         http.event_hooks = {
             "request": list(hooks.get("request", [])),
-            "response": [*hooks.get("response", []), hook],
+            "response": [*hooks.get("response", []), _served_model_hook],
         }
         setattr(http, _AZURE_HOOK_MARKER, True)
     except Exception as exc:  # noqa: BLE001

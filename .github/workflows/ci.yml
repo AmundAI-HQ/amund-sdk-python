@@ -62,6 +62,13 @@ jobs:
               tests/test_sdk_error_reporting.py
             echo "::endgroup::"
           done
+      - name: Azure OpenAI calls on openai 3.x
+        # uv.lock pins openai 2.x (httpx). openai 3.x sends through httpx2, which
+        # broke every async Azure call without failing any test against the pin.
+        working-directory: apps/sdk/python
+        run: |
+          uv run --frozen --with "openai==3.74.1" \
+            pytest -m "not integration" tests/test_openai_azure_default_transport.py
       - name: Lint
         working-directory: apps/sdk/python
         run: uv run --frozen ruff check .
