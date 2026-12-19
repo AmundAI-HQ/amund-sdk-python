@@ -307,11 +307,12 @@ def test_nested_spans_have_correct_parent():
     spans = trace["spans"]
 
     by_name = {s["name"]: s for s in spans}
-    assert "OuterChain" in by_name
     assert "FakeLLM" in by_name
     assert "mytool" in by_name
 
-    chain_span_id = by_name["OuterChain"]["span_id"]
+    # AID-04: the outer chain is the trace's root, which keeps the run() name.
+    assert by_name["test-agent"]["metadata"]["framework_root"] == "OuterChain"
+    chain_span_id = by_name["test-agent"]["span_id"]
     # LLM and tool spans should have the chain span as parent
     assert by_name["FakeLLM"].get("parent_span_id") == chain_span_id
     assert by_name["mytool"].get("parent_span_id") == chain_span_id

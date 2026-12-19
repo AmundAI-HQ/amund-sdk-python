@@ -874,8 +874,8 @@ def _prepare_call(
         root_span = guardrail_parent
     else:
         # AID-04: ``run("app")`` around this app must not fork a second agent:
-        # the starting agent keeps the identity and the run name becomes the
-        # ``amund.app`` label. Only the outermost run adopts (idempotent).
+        # the run name stays the agent and the starting agent is recorded as
+        # root metadata. Only the outermost run adopts (idempotent).
         adopt_native_root(state, getattr(starting_agent, "name", None))
         # The active trace's top-of-stack span is the run's root agent span.
         root_span = state.span_stack[-1] if state.span_stack else None

@@ -303,15 +303,58 @@ def test_async_langgraph_without_run_records_children_under_the_root():
 
 
 @pytest.mark.req("AID-04")
-def test_run_name_becomes_app_label_and_discovered_root_keeps_identity():
+def test_explicit_run_name_stays_the_agent_over_the_graph_name():
+    # amund-agile#338. ``a1`` is the root's only child agent: without the app
+    # label the API would rename the trace after it.
     trace = _invoke(_fanout_graph("triage", ["a1"]), run_name="airline-support")
-    assert trace["trace"]["agent"] == "triage"
+    assert trace["trace"]["agent"] == "airline-support"
     assert trace["trace"]["metadata"] == {
-        "identity_source": "framework",
+        "identity_source": "run",
         "amund_app": "airline-support",
     }
-    assert [s["name"] for s in _agents(trace)] == ["triage", "a1"]
-    assert "airline-support" not in {s["name"] for s in _spans(trace)}
+    assert [s["name"] for s in _agents(trace)] == ["airline-support", "a1"]
+    assert _agents(trace)[0]["metadata"]["framework_root"] == "triage"
+
+
+@pytest.mark.req("AID-04")
+@pytest.mark.parametrize(
+    "roots",
+    [
+        ["ConversationalRetrievalChain"],
+        ["RunnableSequence", "ConversationalRetrievalChain"],
+        ["ConversationalRetrievalChain", "RunnableSequence"],
+        ["RunnableSequence"],
+    ],
+)
+def test_one_run_name_is_one_agent_whichever_chain_starts_first(roots):
+    # amund-agile#338: the first root chain used to decide the agent.
+    from uuid import uuid4
+
+    from amund.adapters.langchain import AmundCallbackHandler
+
+    with tracing.run("real-estate-cpso-mix"):
+        handler = AmundCallbackHandler()
+        for name in roots:
+            run_id = uuid4()
+            handler.on_chain_start({"name": name}, {"q": "x"}, run_id=run_id, name=name)
+            handler.on_chain_end({"a": "y"}, run_id=run_id)
+    trace = tracing._get_last_trace()
+    assert trace["trace"]["agent"] == "real-estate-cpso-mix"
+    assert trace["trace"]["metadata"]["identity_source"] == "run"
+    assert [s["name"] for s in _agents(trace)] == ["real-estate-cpso-mix"]
+
+
+@pytest.mark.req("AID-04")
+def test_plain_run_sends_no_app_label_but_a_run_around_an_agent_does():
+    with tracing.run("plain"), tracing.span("step", "custom"):
+        pass
+    assert tracing._get_last_trace()["trace"]["metadata"] == {"identity_source": "run"}
+    with tracing.run("orchestrator"), tracing.span("researcher", "agent"):
+        pass
+    assert tracing._get_last_trace()["trace"]["metadata"] == {
+        "identity_source": "run",
+        "amund_app": "orchestrator",
+    }
 
 
 @pytest.mark.req("AID-04")
@@ -374,11 +417,12 @@ def test_otlp_root_span_carries_amund_app_and_identity_source(engine, monkeypatc
     spans = [
         s for s in engine.recorder.spans if s.context.trace_id == int(trace_id, 16)
     ]
-    root = next(s for s in spans if s.parent is None or s.name == "triage")
+    root = next(s for s in spans if s.parent is None or s.name == "airline-support")
     attrs = dict(root.attributes)
-    assert attrs["amund.agent"] == "triage"
+    assert attrs["amund.agent"] == "airline-support"
     assert attrs["amund.app"] == "airline-support"
-    assert attrs["amund.identity_source"] == "framework"
+    assert attrs["amund.identity_source"] == "run"
+    assert "triage" in attrs["amund.metadata.framework_root"]
 
 
 # --- AID-09 legacy opt-out ------------------------------------------------------
@@ -436,18 +480,18 @@ def test_openai_agents_handoff_target_is_a_sub_agent_of_the_agent_that_handed_of
 
 
 @pytest.mark.req("AID-04")
-def test_openai_agents_run_around_the_app_keeps_the_starting_agent_as_root():
+def test_openai_agents_run_name_stays_the_agent_over_the_starting_agent():
     pytest.importorskip("agents")
     from amund.adapters import openai_agents as adapter
 
     with tracing.run("airline-support"):
         state = tracing.get_active_trace()
         adapter.adopt_native_root(state, "Triage Agent")
-        assert state.agent_name == "Triage Agent"
-        assert state.app == "airline-support"
-        assert state.span_stack[0].name == "Triage Agent"
         # A nested run (guardrail, agent-as-tool) must not re-adopt.
         adapter.adopt_native_root(state, "Guardrail Agent")
-        assert state.agent_name == "Triage Agent"
+        assert state.agent_name == "airline-support"
+        assert state.span_stack[0].name == "airline-support"
+        assert state.span_stack[0].metadata["framework_root"] == "Triage Agent"
     trace = tracing._get_last_trace()
+    assert trace["trace"]["agent"] == "airline-support"
     assert trace["trace"]["metadata"]["amund_app"] == "airline-support"

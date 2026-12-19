@@ -18,6 +18,14 @@ because they are released in lockstep. Expect the numbers to diverge.
 - **Direct calls to vector stores over HTTP are captured** as retriever spans.
 - **Opt-in India PII patterns** (Aadhaar, PAN, UPI) for redaction.
 
+### Changed
+
+- **The name you give `run()` is always the agent.** A LangChain, LangGraph or OpenAI Agents root
+  used to take over, and only when it had a usable name, so one workflow could be listed as two
+  agents. The framework's own name is now `framework_root` metadata on the root span. If you wrap a
+  framework app in `run()`, new runs may appear under your `run()` name instead of the framework's.
+  Runs without `run()` are named as before.
+
 ### Fixed
 
 - **A batch over the server's size limit is split and resent.** On HTTP 413 the SDK used to drop
