@@ -458,6 +458,17 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
             if result is SpanExportResult.SUCCESS:
                 return result
 
+            if getattr(state, "status", None) == 413 and len(spans) > 1:
+                # amund-agile#315: the batch is over the server's request-size
+                # limit, not bad. Send each half on its own (halving again if
+                # needed) so one large batch does not cost every span in it.
+                # The halves count their own drops.
+                middle = len(spans) // 2
+                halves = [self.export(spans[:middle]), self.export(spans[middle:])]
+                if all(r is SpanExportResult.SUCCESS for r in halves):
+                    return SpanExportResult.SUCCESS
+                return SpanExportResult.FAILURE
+
             if getattr(state, "status", None) != 429 or attempt == (
                 _RATE_LIMIT_MAX_RETRIES
             ):

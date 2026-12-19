@@ -11,8 +11,34 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.12.0rc1]
+
+### Added
+
+- **Direct calls to vector stores over HTTP are captured** as retriever spans.
+- **Opt-in India PII patterns** (Aadhaar, PAN, UPI) for redaction.
+
+### Changed
+
+- **The name you give `run()` is always the agent.** A LangChain, LangGraph or OpenAI Agents root
+  used to take over, and only when it had a usable name, so one workflow could be listed as two
+  agents. The framework's own name is now `framework_root` metadata on the root span. If you wrap a
+  framework app in `run()`, new runs may appear under your `run()` name instead of the framework's.
+  Runs without `run()` are named as before.
+
 ### Fixed
 
+- **A batch over the server's size limit is split and resent.** On HTTP 413 the SDK used to drop
+  every span in the batch. It now sends each half on its own, halving again if needed, and drops
+  only a single span that is too large by itself.
+- **Tool arguments in Anthropic replies are sent as JSON.** They were a Python `repr`
+  (`{'a': True}`), which nothing downstream could parse.
+- **LangChain and other message objects in OpenAI Agents payloads keep their structure** instead of
+  being sent as a Python `repr`.
+- **A rejected API key is logged once per process**, not on every batch. A malformed key is
+  rejected at start-up.
+- **Redacting a secret inside JSON keeps the JSON valid.**
+- **The compatibility manifest lists only libraries the SDK captures.**
 - **Gemini cost accuracy.** A short model id no longer borrows a longer catalog key's price across a
   tier word: `gemini-3.5-flash` was billed at the `gemini-3.5-flash-lite` rate. Reverse (alias)
   matching now only crosses date/version/`-preview`/`-latest` suffixes, and forward matching rejects

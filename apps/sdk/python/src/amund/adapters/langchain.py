@@ -370,8 +370,8 @@ class AmundCallbackHandler(_LCBaseCallbackHandler):
         """AID-01/04: the first root run IS the trace's root agent, not a child.
 
         The framework's own root name (graph name, ``run_name``) names the agent
-        (or becomes the agent while an explicit ``run("app")`` name turns into
-        the ``amund.app`` label). No extra agent span is emitted for it.
+        unless the app named it with ``run("app")``, which always wins. No extra
+        agent span is emitted for it.
         """
         if identity_legacy() or self._chain_kind(name, kwargs) == "node":
             return False

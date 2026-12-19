@@ -133,11 +133,9 @@ class _TraceState:
     # ``clean_harness_layer``); ``None`` when the run declared none, so the
     # common path carries no extra state.
     harness: dict[str, Any] | None = None
-    # AID-01/04: which ladder tier named the root agent, the ``run("app")`` label
-    # when a discovered framework root took the agent name (AID-04), and whether
-    # a framework root has already been adopted for this trace.
+    # AID-01/04: which ladder tier named the root agent, and whether a framework
+    # root has already been claimed for this trace.
     identity_source: str | None = None
-    app: str | None = None
     root_adopted: bool = False
     # MHQ-1410: tool calls a raw-client LLM response asked for, keyed by the
     # provider's call id, waiting for the request that carries their result.
@@ -484,12 +482,18 @@ def _remove_from_stack(stack: list[SpanData], span: SpanData) -> None:
             return
 
 
+#: Root-span metadata key holding the framework's own root name under ``run()``.
+_FRAMEWORK_ROOT_KEY = "framework_root"
+
+
 def adopt_native_root(state: _TraceState | None, native_name: str | None) -> None:
     """AID-01/AID-04: let a discovered framework root name the trace's agent.
 
     A guessed name (service/entry script/default) yields to the framework root.
-    An explicit ``run("app")`` name is kept as the ``amund.app`` label and the
-    discovered root keeps the agent identity, so no second agent is forked.
+    An explicit ``run("app")`` name always stays the agent: which chain starts
+    first varies between runs, so letting it rename the trace split one workflow
+    over several agents (amund-agile#338). The framework's name is kept as
+    ``framework_root`` metadata on the root span.
     Idempotent; a no-op under ``AMUND_AGENT_IDENTITY=legacy``.
     """
     if state is None or state.root_adopted or identity_legacy():
@@ -502,14 +506,31 @@ def adopt_native_root(state: _TraceState | None, native_name: str | None) -> Non
         return
     if native.lower() == (state.agent_name or "").lower():
         return
+    root = state.span_stack[0]
     source = state.identity_source or SOURCE_RUN
     if source == SOURCE_RUN:
-        state.app = state.agent_name
-    elif source not in GUESSED_SOURCES:
+        root.metadata = {**(root.metadata or {}), _FRAMEWORK_ROOT_KEY: native}
+        return
+    if source not in GUESSED_SOURCES:
         return
     state.agent_name = native
     state.identity_source = SOURCE_FRAMEWORK
-    state.span_stack[0].name = native
+    root.name = native
+
+
+def _app_label(state: _TraceState, root_span: SpanData) -> str | None:
+    """The ``amund.app`` label: the explicit ``run()`` name of a wrapped agent app.
+
+    The API renames an unlabelled trace after its root's only child agent (a
+    merge meant for SDKs that forked ``run()``). The label tells it the name is
+    final, so it is sent whenever the run wraps a framework root or an agent.
+    """
+    if getattr(state, "identity_source", None) != SOURCE_RUN:
+        return None
+    wraps_agent = _FRAMEWORK_ROOT_KEY in (root_span.metadata or {}) or any(
+        s.type == SpanType.AGENT for s in state.completed_spans
+    )
+    return state.agent_name if wraps_agent else None
 
 
 def _finalize_span(
@@ -652,7 +673,7 @@ def _build_trace_dict(
             k: v
             for k, v in (
                 ("identity_source", getattr(state, "identity_source", None)),
-                ("amund_app", getattr(state, "app", None)),
+                ("amund_app", _app_label(state, root_span)),
             )
             if v
         }
