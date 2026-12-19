@@ -11,6 +11,8 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.12.1] — 2026-12-19
+
 ### Fixed
 
 - **Async Azure OpenAI calls no longer crash on openai 3.x.** With `AsyncAzureOpenAI`, or `AsyncOpenAI`
