@@ -75,7 +75,14 @@ _PATTERN_SOURCES: dict[str, str] = {
     "ip_address": (
         r"\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
         r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}"
-        r"|(?:[A-F0-9]{1,4}:){2,7}[A-F0-9]{1,4})\b"
+        # amund-agile#603: IPv6 is 8 full groups or "::"-compressed. The old
+        # "2-7 groups" form matched any HH:MM:SS time ("12:00:00").
+        r"|(?:[A-F0-9]{1,4}:){7}[A-F0-9]{1,4}"
+        r"|(?:[A-F0-9]{1,4}:){1,7}(?::[A-F0-9]{1,4}){1,7})\b"
+        # Leading "::" (::1, ::ffff:10.0.0.1): a lookbehind, as \b fails before ":".
+        r"|(?<![\w:])::(?:[A-F0-9]{1,4}:){0,6}"
+        r"(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
+        r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}|[A-F0-9]{1,4})\b"
     ),
     # India DPDP Act 2023 opt-in PII pack (default OFF).
     "aadhaar_in": r"(?<!\d)[2-9]\d{3}(?:[ \-]\d{4}[ \-]\d{4}|\d{8})(?!\d)",
