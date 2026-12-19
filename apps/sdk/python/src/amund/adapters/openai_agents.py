@@ -53,6 +53,7 @@ from amund._internal.active_framework import (
 )
 from amund._internal.agent_name import identity_legacy
 from amund._internal.errors import absorb_errors
+from amund._internal.json_default import json_default
 from amund.pricing import calculate_cost
 from amund.spans import SpanData, SpanType
 from amund.tracing import (
@@ -169,7 +170,7 @@ def _safe_json(value: Any, *, max_bytes: int = 4096) -> dict[str, Any] | None:
     try:
         if isinstance(value, dict):
             # Truncate large string leaves but keep the dict shape.
-            text = json.dumps(value, default=str)
+            text = json.dumps(value, default=json_default)
             if len(text) > max_bytes:
                 return {"text": text[:max_bytes] + "...[truncated]"}
             return value
@@ -178,7 +179,7 @@ def _safe_json(value: Any, *, max_bytes: int = 4096) -> dict[str, Any] | None:
                 value = value[:max_bytes] + "...[truncated]"
             return {"text": value}
         # Lists, numbers, booleans — serialise then wrap.
-        text = json.dumps(value, default=str)
+        text = json.dumps(value, default=json_default)
         if len(text) > max_bytes:
             text = text[:max_bytes] + "...[truncated]"
         return {"value": json.loads(text)}

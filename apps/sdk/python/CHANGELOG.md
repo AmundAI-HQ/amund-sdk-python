@@ -11,8 +11,26 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.12.0rc1]
+
+### Added
+
+- **Direct calls to vector stores over HTTP are captured** as retriever spans.
+- **Opt-in India PII patterns** (Aadhaar, PAN, UPI) for redaction.
+
 ### Fixed
 
+- **A batch over the server's size limit is split and resent.** On HTTP 413 the SDK used to drop
+  every span in the batch. It now sends each half on its own, halving again if needed, and drops
+  only a single span that is too large by itself.
+- **Tool arguments in Anthropic replies are sent as JSON.** They were a Python `repr`
+  (`{'a': True}`), which nothing downstream could parse.
+- **LangChain and other message objects in OpenAI Agents payloads keep their structure** instead of
+  being sent as a Python `repr`.
+- **A rejected API key is logged once per process**, not on every batch. A malformed key is
+  rejected at start-up.
+- **Redacting a secret inside JSON keeps the JSON valid.**
+- **The compatibility manifest lists only libraries the SDK captures.**
 - **SDK boot scripts are no longer reported as agents.** A run named after a boot script
   (`morse_boot`, `amund_boot`, `sdk_boot`) sends its root span as `custom`, not `agent`, and those
   script names are never used as the default agent name.

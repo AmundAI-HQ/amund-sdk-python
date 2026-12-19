@@ -60,6 +60,7 @@ from amund._internal.active_framework import (
     set_active_framework,
 )
 from amund._internal.errors import absorb_errors
+from amund._internal.json_default import json_default
 from amund.adapters.base import BaseAdapter
 from amund.context.decomposer import compute_composition
 from amund.pricing import calculate_cost
@@ -739,11 +740,18 @@ def _extract_output_text(response: Any) -> str | None:
         elif block_type == "tool_use":
             name = getattr(block, "name", "tool")
             block_input = getattr(block, "input", None)
-            parts.append(
-                f"[tool_use:{name}] {block_input}"
-                if block_input
-                else f"[tool_use:{name}]"
-            )
+            # JSON, like the other adapters and the TypeScript SDK, not a Python
+            # repr that nothing downstream can parse (amund-agile#589 F8).
+            label = f"[tool_use:{name}]"
+            if block_input:
+                try:
+                    args = json.dumps(
+                        block_input, default=json_default, ensure_ascii=False
+                    )
+                except (TypeError, ValueError):
+                    args = str(block_input)
+                label = f"{label} {args}"
+            parts.append(label)
     if not parts:
         return None
     joined = "\n".join(parts)

@@ -357,6 +357,17 @@ class BatchTransport:
                 self._sleep_interruptible(delay)
                 continue
 
+            if status == 413:
+                # amund-agile#315: over the server's request-size limit. Send
+                # each half on its own instead of dropping the whole batch.
+                key = next((k for k, v in payload.items() if isinstance(v, list)), None)
+                if key is not None and len(payload[key]) > 1:
+                    items = payload[key]
+                    middle = len(items) // 2
+                    for half in (items[:middle], items[middle:]):
+                        self._post({**payload, key: half}, url=url)
+                    return
+
             if status < 500:
                 # Non-429 4xx: retrying can't help, but WHY it can't differs and
                 # the remedies are unrelated. MHQ-971: this branch used to report
