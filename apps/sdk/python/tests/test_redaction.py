@@ -211,9 +211,10 @@ class TestIpPattern:
     def test_ipv6_redacted(self, all_patterns_config: RedactionConfig) -> None:
         assert (
             redact_string(
-                "From 2001:db8::1 and fe80::1ff:fe23:4567:890a", all_patterns_config
+                "From 2001:db8::1, fe80::1ff:fe23:4567:890a, ::ffff:10.0.0.1",
+                all_patterns_config,
             )
-            == "From [REDACTED:ip] and [REDACTED:ip]"
+            == "From [REDACTED:ip], [REDACTED:ip], [REDACTED:ip]"
         )
 
     def test_clock_times_not_redacted(
