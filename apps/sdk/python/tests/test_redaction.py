@@ -677,6 +677,118 @@ def test_secret_assignment_preserves_json_structure() -> None:
     }
 
 
+# Shared fixture table for amund-agile#610 (kept in lockstep with API + TS SDK).
+_JSON_SECRET_FIXTURES = [
+    pytest.param(
+        '{"user": "a@b.com", "password": "hunter2", '  # pragma: allowlist secret
+        '"api_key": "sk-test-123", "n": 1}',  # pragma: allowlist secret
+        ["hunter2", "sk-test-123", "a@b.com"],
+        {
+            "user": "[REDACTED:email]",
+            "password": "[REDACTED:secret]",
+            "api_key": "[REDACTED:secret]",
+            "n": 1,
+        },
+        id="plain_json_quoted_keys",
+    ),
+    pytest.param(
+        '{"password":"hunter2","api_key":"sk-test-123","n":1}',
+        ["hunter2", "sk-test-123"],
+        {"password": "[REDACTED:secret]", "api_key": "[REDACTED:secret]", "n": 1},
+        id="compact_json_quoted_keys",
+    ),
+    pytest.param(
+        '{"password": 12345, "ok": true}',
+        ["12345"],
+        {"password": "[REDACTED:secret]", "ok": True},
+        id="quoted_key_numeric_value",
+    ),
+    pytest.param(
+        '{"sample": {"k": "password=hunter2"}, "ok": true}',
+        ["hunter2"],
+        {"sample": {"k": "[REDACTED:secret]"}, "ok": True},
+        id="unquoted_value_regression_446",
+    ),
+    pytest.param(
+        '{"time": "12:00:00", "password": "hunter2"}',
+        ["hunter2"],
+        {"time": "12:00:00", "password": "[REDACTED:secret]"},
+        id="hhmmss_not_ipv6_regression_603",
+    ),
+]
+
+
+@pytest.mark.parametrize(("raw", "forbidden", "expected"), _JSON_SECRET_FIXTURES)
+def test_json_secret_redaction_preserves_valid_json(
+    raw: str, forbidden: list[str], expected: dict[str, object]
+) -> None:
+    """amund-agile#610: quoted-key JSON redaction keeps valid JSON."""
+    cfg = RedactionConfig(
+        enabled=True,
+        enabled_patterns=frozenset(PATTERN_KEYS)
+        - frozenset({"aadhaar_in", "pan_in", "upi_in"}),
+    )
+    redacted = redact_string(raw, cfg)
+    for secret in forbidden:
+        assert secret not in redacted
+    assert json.loads(redacted) == expected
+
+
+def test_escaped_and_double_encoded_json_redaction() -> None:
+    """amund-agile#610: escaped and double-encoded JSON secrets redact cleanly."""
+    cfg = RedactionConfig.build(enabled=True)
+
+    # Escaped JSON in prompt text
+    prompt = (
+        r"Context: {\"password\": \"hunter2\", "  # pragma: allowlist secret
+        r"\"api_key\": \"sk-test-123\"}"  # pragma: allowlist secret
+    )
+    out = redact_string(prompt, cfg)
+    assert "hunter2" not in out
+    assert "sk-test-123" not in out
+    expected_prompt = (
+        r"Context: {\"password\": \"[REDACTED:secret]\", "
+        r"\"api_key\": \"[REDACTED:secret]\"}"
+    )
+    assert out == expected_prompt
+
+    # Escaped JSON inside a JSON string leaf
+    once = json.dumps(
+        {
+            "prompt": json.dumps(
+                {"password": "hunter2", "api_key": "sk-test-123", "n": 1}
+            )
+        }
+    )
+    out_once = redact_string(once, cfg)
+    assert "hunter2" not in out_once
+    assert "sk-test-123" not in out_once
+    parsed_once = json.loads(out_once)
+    assert json.loads(parsed_once["prompt"]) == {
+        "password": "[REDACTED:secret]",
+        "api_key": "[REDACTED:secret]",
+        "n": 1,
+    }
+
+    # Double-encoded JSON
+    twice = json.dumps(
+        {
+            "outer": json.dumps(
+                {"inner": json.dumps({"password": "hunter2", "api_key": "sk-test-123"})}
+            )
+        }
+    )
+    out_twice = redact_string(twice, cfg)
+    assert "hunter2" not in out_twice
+    assert "sk-test-123" not in out_twice
+    outer = json.loads(out_twice)
+    inner = json.loads(outer["outer"])
+    assert json.loads(inner["inner"]) == {
+        "password": "[REDACTED:secret]",
+        "api_key": "[REDACTED:secret]",
+    }
+
+
 def test_india_pii_pack_opt_in_only() -> None:
     """amund-agile#451: India PII patterns are off by default, opt-in only."""
     from amund._internal.redaction import INDIA_PII_PATTERNS

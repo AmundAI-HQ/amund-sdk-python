@@ -188,7 +188,7 @@
     {
       "id": "secret_assignment_json_quoted",
       "input": "config {\"password\": \"hunter2\"} loaded",
-      "expected_output": "config {\"[REDACTED:secret]} loaded",
+      "expected_output": "config {\"password\": \"[REDACTED:secret]\"} loaded",
       "enabled_patterns": []
     },
     {

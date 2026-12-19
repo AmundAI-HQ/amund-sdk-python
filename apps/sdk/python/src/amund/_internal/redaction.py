@@ -40,6 +40,13 @@ from typing import Any
 # The regex *strings* may differ syntactically across languages, but the match
 # set on the parity corpus must be identical.
 
+_SECRET_ASSIGNMENT_KEYS = (
+    r"password|passwd|pwd|client[-_]?secret|secret[-_]?key|"
+    r"private[-_]?key|access[-_]?key|api[-_]?key|auth[-_]?token|"
+    r"access[-_]?token|refresh[-_]?token|id[-_]?token|session[-_]?token|"
+    r"authorization|credentials?"
+)
+
 _PATTERN_SOURCES: dict[str, str] = {
     "api_key_prefixed": (
         # WP-12 parity with the server: ``rk_`` restricted keys, ``whsec_`` webhook
@@ -109,15 +116,21 @@ _PATTERN_SOURCES: dict[str, str] = {
     # `*_token` compounds match. No leading `\b` either, so `PGPASSWORD=` and
     # `MYSQL_PWD=` are caught; the `[=:]` anchor is what prevents false positives.
     "secret_assignment": (
-        # Compound keys accept `=` or `:`; bare `secret` requires `=`, because
-        # with `:` it is more often a marker (`k8s-secret: mounted`) than an
-        # assignment.
-        r"(?:(?:password|passwd|pwd|client[-_]?secret|secret[-_]?key|"
-        r"private[-_]?key|access[-_]?key|api[-_]?key|auth[-_]?token|"
-        r"access[-_]?token|refresh[-_]?token|id[-_]?token|session[-_]?token|"
-        r"authorization|credentials?)[\"']?\s*[=:]"
-        r"|\bsecret[\"']?\s*=)"
-        r"\s*(?:bearer\s+)?(?:\"[^\"]*\"|'[^']*'|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
+        # Branch 1 (amund-agile#610): quoted key (plain, escaped or double-encoded
+        # JSON / dict). Group 1 captures `<key><quote><sep><ws>` and group 2
+        # captures the quote delimiter (`"`, `\"`, `\\\"`, `'`). The replacer keeps
+        # group 1 and wraps `[REDACTED:secret]` in group 2 so JSON stays valid.
+        r"((?:(?:" + _SECRET_ASSIGNMENT_KEYS + r")|\bsecret(?=(?:\\*\"|')\s*=))"
+        r"(\\*\"|')\s*[=:]\s*)"
+        r"(?:bearer\s+)?"
+        r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|\2[^\"]*?(?<!\\)\2|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
+        r"|"
+        # Branch 2: unquoted key (`password=hunter2`, `client_secret: abcd1234`,
+        # `authorization: Bearer ...`). Bare `secret` requires `=`, because with
+        # `:` it is more often a marker (`k8s-secret: mounted`) than an assignment.
+        r"(?:(?:" + _SECRET_ASSIGNMENT_KEYS + r")\s*[=:]|\bsecret\s*=)"
+        r"\s*(?:bearer\s+)?"
+        r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|(\\+\")[^\"]*?(?<!\\)\3|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
     ),
 }
 
@@ -432,6 +445,8 @@ def redact_string(s: str, config: RedactionConfig) -> str:
                 shielded = compiled.sub(_credit_card_sub, shielded)
             elif key == "aadhaar_in":
                 shielded = compiled.sub(_aadhaar_sub, shielded)
+            elif key == "secret_assignment":
+                shielded = compiled.sub(_secret_assignment_sub, shielded)
             else:
                 shielded = compiled.sub(replacement, shielded)
             out = _unshield_ids(shielded, protected) if protected else shielded
@@ -499,6 +514,15 @@ def _aadhaar_sub(match: re.Match[str]) -> str:
     if _verhoeff_valid(digits):
         return _REPLACEMENTS["aadhaar_in"]
     return raw
+
+
+def _secret_assignment_sub(match: re.Match[str]) -> str:
+    """Preserve quoted key and quote delimiters in JSON / escaped JSON."""
+    prefix = match.group(1)
+    if prefix is not None:
+        quote = match.group(2)
+        return f"{prefix}{quote}{_REPLACEMENTS['secret_assignment']}{quote}"
+    return _REPLACEMENTS["secret_assignment"]
 
 
 __all__ = [

@@ -298,3 +298,11 @@ condition = "AND"
 regexTarget = "secret"
 paths = ["^apps/sdk/shared\\-fixtures/redaction_provider_keys\\.json$"]
 regexes = ["^rk_live_Zx9Qw8Er7Ty6Ui5Op4A$"] # pragma: allowlist secret (reviewed synthetic fixture values only)
+
+[[allowlists]]
+description = "detect-secrets baseline contains only SHA1 hashed_secret digests, never raw secrets"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ["^\\.secrets\\.baseline$"]
+regexTarget = "line"
+regexes = ["\"hashed_secret\": \"[0-9a-f]{40}\""]
