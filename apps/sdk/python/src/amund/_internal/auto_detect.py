@@ -57,13 +57,14 @@ _finder_installed = False
 # circular ``langchain_core`` modules can deadlock (``_DeadlockError`` on
 # ``langchain_core.messages.utils`` in the testbed), and even without a
 # deadlock the patch landed after the import returned (the MHQ-1154 race).
-# ``langgraph.pregel`` is a regular package that every graph entry point
-# (``langgraph.graph``, ``langgraph.func``, ``langgraph.prebuilt``) imports and
-# that itself imports ``langchain_core.callbacks`` and
-# ``langgraph.checkpoint.base``, so installing at the end of its body runs in
-# the importing thread and needs no new imports.
+# ``langgraph.types`` is a regular module that every graph entry point
+# (``langgraph.graph``, ``langgraph.func``, ``langgraph.prebuilt``) imports, and
+# that itself imports ``langgraph.checkpoint.base``, so installing at the end of
+# its body runs in the importing thread. It is also all that
+# ``langchain_mcp_adapters`` imports: the previous trigger, ``langgraph.pregel``,
+# never loaded in an app that only makes LangChain calls, and nothing was traced.
 _TRIGGER_MODULES: dict[str, str] = {
-    "langgraph": "langgraph.pregel",
+    "langgraph": "langgraph.types",
 }
 
 

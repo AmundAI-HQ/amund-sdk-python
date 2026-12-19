@@ -40,7 +40,7 @@ def test_langgraph_adapter_installs_inside_the_import_from_two_threads() -> None
     a background thread called ``install()`` while the importing thread was
     still mid-import: the patch landed after the import statement returned,
     and under concurrent imports it deadlocked on a ``langchain_core`` module
-    lock. Now the adapter installs at the end of ``langgraph.pregel``'s body,
+    lock. Now the adapter installs at the end of ``langgraph.types``'s body,
     in the importing thread, before ``from langgraph.graph import ...``
     returns.
     """
@@ -111,6 +111,32 @@ def test_langgraph_imported_before_init_installs_immediately() -> None:
     )
     assert proc.returncode == 0, proc.stderr
     assert "INSTALLED True" in proc.stdout
+
+
+@pytest.mark.parametrize("before_init", [False, True])
+def test_langchain_calls_are_captured_when_only_langgraph_types_is_imported(
+    before_init: bool,
+) -> None:
+    """A LangChain app that never builds a graph can still load LangGraph.
+
+    ``langchain_mcp_adapters`` imports ``langgraph.types`` only. Waiting for
+    ``langgraph.pregel`` left the adapter out and every model call untraced
+    (GPT Researcher on Bedrock, 0.9.1 to 0.12.1).
+    """
+    imp = "import langgraph.types\n"
+    proc = _run(
+        "import sys\n"
+        + (imp if before_init else "")
+        + "import amund\namund.init()\n"
+        + ("" if before_init else imp)
+        + "from langchain_core.callbacks.manager import CallbackManager\n"
+        + 'print("PREGEL", "langgraph.pregel" in sys.modules)\n'
+        + "names = [type(h).__name__ for h in CallbackManager.configure().handlers]\n"
+        + 'print("HANDLERS", names)\n'
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "PREGEL False" in proc.stdout, proc.stdout
+    assert "HANDLERS ['LangGraphCallbackHandler']" in proc.stdout, proc.stdout
 
 
 @pytest.mark.req("MHQ-1506")
