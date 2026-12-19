@@ -102,15 +102,18 @@
   },
   "gemini-2.5-pro": {
     "input_per_mtok": 1.25,
-    "output_per_mtok": 10.0
+    "output_per_mtok": 10.0,
+    "cached_per_mtok": 0.125
   },
   "gemini-2.5-flash-lite": {
     "input_per_mtok": 0.1,
-    "output_per_mtok": 0.4
+    "output_per_mtok": 0.4,
+    "cached_per_mtok": 0.01
   },
   "gemini-2.5-flash": {
     "input_per_mtok": 0.3,
-    "output_per_mtok": 2.5
+    "output_per_mtok": 2.5,
+    "cached_per_mtok": 0.03
   },
   "gemini-2.0-flash": {
     "input_per_mtok": 0.1,
@@ -239,6 +242,21 @@
     "input_per_mtok": 2.0,
     "output_per_mtok": 10.0,
     "cached_per_mtok": 0.1
+  },
+  "gemini-4-carbon": {
+    "input_per_mtok": 4.0,
+    "output_per_mtok": 20.0,
+    "cached_per_mtok": 0.2
+  },
+  "gemini-4-neon": {
+    "input_per_mtok": 3.0,
+    "output_per_mtok": 15.0,
+    "cached_per_mtok": 0.15
+  },
+  "gemini-4-hydrogen": {
+    "input_per_mtok": 1.5,
+    "output_per_mtok": 7.5,
+    "cached_per_mtok": 0.075
   },
   "gemini-3.8-flash": {
     "input_per_mtok": 0.75,

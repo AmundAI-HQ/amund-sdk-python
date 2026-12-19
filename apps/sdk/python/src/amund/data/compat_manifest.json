@@ -135,6 +135,19 @@
       }
     ]
   },
+  "google-genai": {
+    "category": "llm_sdk",
+    "adapters": [
+      {
+        "version_range": ">=2.34",
+        "id": "google_genai_v2",
+        "status": "partial",
+        "detection": "import",
+        "hook_points": ["models.generate_content", "models.generate_content_stream"],
+        "note": "Gemini API and Vertex AI generate_content (sync, async, streaming) traced with tokens and cost; tested 2.34.0 (lockfile pin) through 3.11.1. The 3.x Interactions API (client.interactions.create) is not traced yet"
+      }
+    ]
+  },
   "pgvector": {
     "category": "vector_store",
     "adapters": [
