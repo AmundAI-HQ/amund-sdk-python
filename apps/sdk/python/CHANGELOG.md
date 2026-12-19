@@ -11,7 +11,12 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
-## [0.12.0rc1]
+## [0.12.0] — 2026-12-19
+
+Stable release of the release candidate below, with no code changes. Accepted on dev on 2026-12-19:
+installed from the registry, and LangGraph runs landed under their `run()` name with no outcome set.
+
+## [0.12.0rc1] — 2026-12-18
 
 ### Added
 
