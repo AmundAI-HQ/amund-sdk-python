@@ -122,6 +122,7 @@ __all__ = [
     "PromptRateLimitError",
     "flush",
     "shutdown",
+    "delivery_stats",
     "quota_state",
     # v2 tracing API
     "trace_agent",
@@ -890,10 +891,55 @@ def _link_fetched(
 
 
 @absorb_errors(fingerprint="amund.flush")
-def flush() -> None:
-    """Block until all queued events are sent. Silently no-ops if uninitialized."""
-    if _client is not None:
-        _client.flush()
+def _flush_inner(timeout_seconds: float = 30.0) -> bool:
+    if _client is None:
+        return True
+    return _client.flush(timeout_seconds=timeout_seconds)
+
+
+def flush(timeout_seconds: float = 30.0) -> bool:
+    """Block until queued events and in-flight batches finish exporting.
+
+    Returns True when uninitialized or when all queued batches were delivered
+    within ``timeout_seconds``; returns False if any batch dropped or timed out
+    (amund-agile#615).
+    """
+    return bool(_flush_inner(timeout_seconds=timeout_seconds))
+
+
+@absorb_errors(fingerprint="amund.delivery_stats")
+def _delivery_stats_inner() -> dict[str, Any]:
+    if _client is None:
+        return {
+            "spans_sent": 0,
+            "spans_dropped": 0,
+            "in_flight": 0,
+            "queued": 0,
+            "last_export_error": None,
+            "last_export_error_at": None,
+            "last_export_success_at": None,
+        }
+    return _client.delivery_stats()
+
+
+def delivery_stats() -> dict[str, Any]:
+    """Snapshot of local SDK delivery counters and last export error (amund-agile#615).
+
+    Returns zeroed counters when uninitialized so callers can read fields without
+    None checks.
+    """
+    stats = _delivery_stats_inner()
+    if stats is None:
+        return {
+            "spans_sent": 0,
+            "spans_dropped": 0,
+            "in_flight": 0,
+            "queued": 0,
+            "last_export_error": None,
+            "last_export_error_at": None,
+            "last_export_success_at": None,
+        }
+    return stats
 
 
 @absorb_errors(fingerprint="amund.shutdown")

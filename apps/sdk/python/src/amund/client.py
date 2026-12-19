@@ -359,18 +359,18 @@ class _Client:
                 headers={"Authorization": f"Bearer {self._api_key}"},
             )
 
-    def flush(self) -> None:
-        """Block until all queued events are sent.
+    def delivery_stats(self) -> dict[str, Any]:
+        """Return a snapshot of local delivery counters (amund-agile#615)."""
+        return self._transport.delivery_stats()
 
-        Flushes BOTH pipelines: the legacy JSON queue (record()/log()/deps
-        scan) and the OTel provider's ``force_flush()`` (run()/span()/
-        trace_agent) — the latter BLOCKS until in-flight OTLP exports
-        complete (or its timeout elapses), fixing the old sentinel-drain
-        race where ``flush()`` could return before a background POST that
-        started just before it actually landed.
+    def flush(self, timeout_seconds: float = 30.0) -> bool:
+        """Block until all queued events and in-flight batches finish exporting.
+
+        Returns True iff everything queued before the call was delivered cleanly.
         """
-        self._transport.flush()
-        self._otel_engine.flush()
+        t_ok = self._transport.flush(timeout_seconds=timeout_seconds)
+        o_ok = self._otel_engine.flush(timeout_seconds=timeout_seconds)
+        return bool(t_ok and o_ok)
 
     def shutdown(self) -> None:
         """Flush and stop the background transport thread + OTel provider."""

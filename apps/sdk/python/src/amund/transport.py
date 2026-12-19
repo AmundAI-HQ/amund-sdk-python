@@ -132,6 +132,18 @@ class BatchTransport:
         self._quota_lock = threading.Lock()
         self._quota_warned_keys: set[str] = set()
 
+        # amund-agile#615: local delivery counters + in-flight flush coordination.
+        self._stats_lock = threading.Lock()
+        self._flush_cond = threading.Condition(self._stats_lock)
+        self._spans_sent: int = 0
+        self._spans_dropped: int = 0
+        self._in_flight: int = 0
+        self._last_export_error: str | None = None
+        self._last_export_error_at: float | None = None
+        self._last_export_success_at: float | None = None
+        self._enqueued_seq: int = 0
+        self._completed_seq: int = 0
+
         self._thread = threading.Thread(
             target=self._run,
             name="amund-flush",
@@ -145,6 +157,19 @@ class BatchTransport:
         """The active redaction config (set at construction)."""
         return self._redaction_config
 
+    def _record_delivery_sent(self, count: int) -> None:
+        with self._stats_lock:
+            self._spans_sent += count
+            self._last_export_success_at = time.time()
+
+    def _record_delivery_drop(self, count: int, error: str) -> None:
+        safe = self._redaction_config.redact_string(error) if error else "export_failed"
+        safe = safe[:256]
+        with self._stats_lock:
+            self._spans_dropped += count
+            self._last_export_error = safe
+            self._last_export_error_at = time.time()
+
     def track(self, event: dict[str, Any]) -> bool:
         """Enqueue an event. Non-blocking, <0.1ms. Returns False if dropped.
 
@@ -152,11 +177,19 @@ class BatchTransport:
         before it lands on the queue.
         """
         if self._closed:
+            self._record_delivery_drop(1, "shutdown_drop")
             return False
         try:
             redacted = self._redaction_config.redact_value(event)
-            return self._queue.put(redacted)
+            accepted = self._queue.put(redacted)
+            if accepted:
+                with self._stats_lock:
+                    self._enqueued_seq += 1
+            else:
+                self._record_delivery_drop(1, "queue_full")
+            return accepted
         except Exception as exc:  # noqa: BLE001
+            self._record_delivery_drop(1, f"{type(exc).__name__}: {exc}")
             logger.debug("amund: track() swallowed error: %s", exc)
             return False
 
@@ -178,9 +211,19 @@ class BatchTransport:
                 clean_batch = [e for e in batch if e is not SHUTDOWN]
 
                 if clean_batch:
-                    self._send_batch(clean_batch)
+                    with self._stats_lock:
+                        self._in_flight += len(clean_batch)
+                    try:
+                        self._send_batch(clean_batch)
+                    finally:
+                        with self._stats_lock:
+                            self._in_flight -= len(clean_batch)
+                            self._completed_seq += len(clean_batch)
+                            self._flush_cond.notify_all()
 
                 if has_shutdown:
+                    with self._stats_lock:
+                        self._flush_cond.notify_all()
                     break
 
                 # Sleep in small increments for responsive shutdown
@@ -190,6 +233,8 @@ class BatchTransport:
                         break
                     time.sleep(0.05)
         finally:
+            with self._stats_lock:
+                self._flush_cond.notify_all()
             if self._client:
                 self._client.close()
 
@@ -279,6 +324,7 @@ class BatchTransport:
             diagnostics.record_drop(
                 diagnostics.REASON_ENCODE_FAILED, drop_category, drop_count
             )
+            self._record_delivery_drop(drop_count, f"encode_failed: {exc}")
             logger.warning("amund: batch send payload-encode error: %s", exc)
             return
 
@@ -287,6 +333,7 @@ class BatchTransport:
                 # Shutdown began while we were backing off — the first
                 # attempt already ran; don't fire more requests into a
                 # closing process.
+                self._record_delivery_drop(drop_count, "shutdown_drop")
                 logger.debug("amund: shutdown in progress — abandoning retry")
                 return
             try:
@@ -304,6 +351,9 @@ class BatchTransport:
                         else diagnostics.REASON_RETRY_EXHAUSTED,
                         drop_category,
                         drop_count,
+                    )
+                    self._record_delivery_drop(
+                        drop_count, f"{type(exc).__name__}: {exc}"
                     )
                     logger.warning(
                         "amund: batch send error after %d attempt(s), "
@@ -324,6 +374,7 @@ class BatchTransport:
                 diagnostics.record_drop(
                     diagnostics.REASON_RETRY_EXHAUSTED, drop_category, drop_count
                 )
+                self._record_delivery_drop(drop_count, f"{type(exc).__name__}: {exc}")
                 logger.warning("amund: batch send unexpected error: %s", exc)
                 return
 
@@ -334,6 +385,7 @@ class BatchTransport:
 
             status = resp.status_code
             if status < 400:
+                self._record_delivery_sent(drop_count)
                 return
 
             if status == 429:
@@ -344,6 +396,7 @@ class BatchTransport:
                         drop_category,
                         drop_count,
                     )
+                    self._record_delivery_drop(drop_count, "HTTP 429")
                     self._surface_quota_drop(attempt)
                     return
                 retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
@@ -382,6 +435,7 @@ class BatchTransport:
                     drop_count,
                     status=status,
                 )
+                self._record_delivery_drop(drop_count, f"HTTP {status}")
                 logger.warning(
                     "amund: batch send failed status=%d body=%s",
                     status,
@@ -394,6 +448,7 @@ class BatchTransport:
                 diagnostics.record_drop(
                     diagnostics.REASON_RETRY_EXHAUSTED, drop_category, drop_count
                 )
+                self._record_delivery_drop(drop_count, f"HTTP {status}")
                 logger.warning(
                     "amund: batch send failed after %d attempt(s) status=%d body=%s",
                     attempt,
@@ -530,11 +585,41 @@ class BatchTransport:
         with self._quota_lock:
             return dict(self._quota_state) if self._quota_state else None
 
-    def flush(self) -> None:
-        """Block until the queue is drained."""
-        deadline = time.monotonic() + 30.0
-        while not self._queue.empty and time.monotonic() < deadline:
-            time.sleep(0.05)
+    def delivery_stats(self) -> dict[str, Any]:
+        """Snapshot of local delivery counters and last export error."""
+        with self._stats_lock:
+            return {
+                "spans_sent": self._spans_sent,
+                "spans_dropped": self._spans_dropped,
+                "in_flight": self._in_flight,
+                "queued": self._queue.size,
+                "last_export_error": self._last_export_error,
+                "last_export_error_at": self._last_export_error_at,
+                "last_export_success_at": self._last_export_success_at,
+            }
+
+    def flush(self, timeout_seconds: float = 30.0) -> bool:
+        """Block until all events queued before this call finish exporting.
+
+        Returns True iff every batch queued before the call was delivered within
+        ``timeout_seconds`` with no drops (amund-agile#615).
+        """
+        deadline = time.monotonic() + max(0.0, timeout_seconds)
+        with self._stats_lock:
+            target_seq = self._enqueued_seq
+            drops_before = self._spans_dropped
+            while self._completed_seq < target_seq or self._in_flight > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                if self._closed and self._in_flight == 0 and self._queue.empty:
+                    break
+                self._flush_cond.wait(timeout=min(remaining, 0.05))
+            return (
+                self._completed_seq >= target_seq
+                and self._in_flight == 0
+                and self._spans_dropped == drops_before
+            )
 
     def shutdown(self) -> None:
         """Graceful shutdown: flush remaining events, stop background thread."""
