@@ -11,6 +11,19 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Changed
+
+- **`AMUND_SDK_DISABLE_TELEMETRY=1` also stops the list of imported libraries.** `init()` sends the
+  names and versions of the AI and database libraries your app imports. Until now only
+  `AMUND_DISABLED=1` stopped that, and it turns off the whole SDK.
+
+### Fixed
+
+- **A badly pasted API key no longer crashes your app.** `init()` raised `ValueError` when the key
+  had a space or line break inside it. It now logs one warning, without the key, and the SDK stays
+  off. The same goes for a key read from `AMUND_API_KEY`. Spaces and line breaks around a key passed
+  to `init()` are ignored, as they already were for `AMUND_API_KEY`.
+
 ## [0.12.1] — 2026-12-19
 
 ### Fixed
