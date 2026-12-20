@@ -13,6 +13,12 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ### Changed
 
+- **URL paths are no longer recorded by default.** Web request steps kept the path of the address,
+  such as `/users/42`. Paths can hold IDs, email addresses and secrets: Slack webhook and Telegram
+  bot URLs carry their token in the path, and redaction doesn't catch those. Steps now show the
+  method, host and status only. To keep recording paths, set `AMUND_CAPTURE_HTTP_PATHS=1`.
+  `AMUND_CAPTURE_HTTP_URLS=1` still records the full address, without the query string.
+
 - **`AMUND_SDK_DISABLE_TELEMETRY=1` also stops the list of imported libraries.** `init()` sends the
   names and versions of the AI and database libraries your app imports. Until now only
   `AMUND_DISABLED=1` stopped that, and it turns off the whole SDK.
