@@ -34,7 +34,8 @@ BEARER = "sk-canary-bearer-0123456789"
 COOKIE = "session=canary-cookie-777"
 BODY = "canary-body-payload-42"
 ARG = "canary-task-argument"
-CANARIES = [EMAIL, CARD, TOKEN, BEARER, COOKIE, BODY, ARG, "canarypass"]
+IN_PATH = "canary-in-url-path-31b7"
+CANARIES = [EMAIL, CARD, TOKEN, BEARER, COOKIE, BODY, ARG, IN_PATH, "canarypass"]
 
 
 @pytest.fixture
@@ -44,6 +45,8 @@ def engine(monkeypatch):
         "AMUND_CAPTURE_DB",
         "AMUND_CAPTURE_HTTP",
         "AMUND_CAPTURE_QUEUE",
+        "AMUND_CAPTURE_HTTP_PATHS",
+        "AMUND_CAPTURE_HTTP_URLS",
     ):
         monkeypatch.delenv(name, raising=False)
     eng = get_engine()
@@ -166,7 +169,7 @@ def test_zero_canaries_in_exported_spans(engine):
         session.mount("https://ok.pii-audit.test", _OkAdapter())
         session.mount("https://bad.pii-audit.test", _FailingAdapter())
         session.get(
-            f"https://ok.pii-audit.test/path?email={EMAIL}&token={TOKEN}",
+            f"https://ok.pii-audit.test/services/T0/B0/{IN_PATH}?email={EMAIL}&token={TOKEN}",
             headers={"Authorization": f"Bearer {BEARER}"},
         )
         with pytest.raises(requests.ConnectionError):

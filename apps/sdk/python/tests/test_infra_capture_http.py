@@ -242,6 +242,7 @@ def _requests_session():
 
 def test_httpx_span_records_method_path_and_timeout_without_query(monkeypatch):
     monkeypatch.delenv("AMUND_CAPTURE_HTTP_URLS", raising=False)
+    monkeypatch.setenv("AMUND_CAPTURE_HTTP_PATHS", "1")
     enable_http_capture()
     with run("agent-http-meta"):
         client = _mock_client()
@@ -276,6 +277,7 @@ def test_url_full_only_when_opted_in_and_query_stripped(monkeypatch):
 
 def test_requests_tuple_timeout_records_read_timeout(monkeypatch):
     monkeypatch.delenv("AMUND_CAPTURE_HTTP_URLS", raising=False)
+    monkeypatch.setenv("AMUND_CAPTURE_HTTP_PATHS", "true")
     enable_http_capture()
     with run("agent-requests-meta"):
         session = _requests_session()
@@ -290,7 +292,8 @@ def test_requests_tuple_timeout_records_read_timeout(monkeypatch):
     assert "url.full" not in md
 
 
-def test_failed_call_keeps_request_metadata_and_exception_type():
+def test_failed_call_keeps_request_metadata_and_exception_type(monkeypatch):
+    monkeypatch.setenv("AMUND_CAPTURE_HTTP_PATHS", "on")
     import requests
     from requests.adapters import BaseAdapter
 
@@ -330,13 +333,20 @@ def test_never_records_headers_or_bodies():
     assert "body-secret" not in str(_only_http_span())
 
 
-def test_path_capture_can_be_turned_off(monkeypatch):
-    monkeypatch.setenv("AMUND_CAPTURE_HTTP_PATHS", "false")
+@pytest.mark.parametrize("value", [None, "", "0", "false", "no", "off", "maybe"])
+def test_path_is_not_recorded_unless_turned_on(monkeypatch, value):
+    monkeypatch.delenv("AMUND_CAPTURE_HTTP_URLS", raising=False)
+    if value is None:
+        monkeypatch.delenv("AMUND_CAPTURE_HTTP_PATHS", raising=False)
+    else:
+        monkeypatch.setenv("AMUND_CAPTURE_HTTP_PATHS", value)
     enable_http_capture()
     with run("agent-http-nopath"):
         client = _mock_client()
-        client.get("https://example.com/users/42")
+        # Slack webhooks carry their secret in the path.
+        client.get("https://hooks.example.com/services/T000/B000/XXXXSECRETXXXX")
         client.close()
-    md = _only_http_span()["metadata"]
-    assert "url.path" not in md
-    assert md["http.request.method"] == "GET"
+    span = _only_http_span()
+    assert "url.path" not in span["metadata"]
+    assert span["metadata"]["http.request.method"] == "GET"
+    assert "SECRET" not in str(span)
