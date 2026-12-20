@@ -25,7 +25,7 @@ def _no_ambient_amund_env(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _dead_default_endpoint(request, monkeypatch):
+def _dead_default_endpoint(request, monkeypatch, _no_ambient_amund_env):
     """Point every test at a dead local endpoint unless it sets its own.
 
     Without this, a bare `init()` with a fake key resolves to the production default
@@ -34,6 +34,9 @@ def _dead_default_endpoint(request, monkeypatch):
     Tests that assert on the default endpoint opt out with
     `@pytest.mark.real_default_endpoint`; those keep the prod URL but lose
     `init()`'s dependency-scan POST, the one request they would otherwise make.
+
+    Depends on ``_no_ambient_amund_env`` so that fixture runs first; after this
+    one, it would delete the endpoint set here.
     """
     if request.node.get_closest_marker("real_default_endpoint") is None:
         monkeypatch.setenv("AMUND_ENDPOINT", "http://localhost:0")

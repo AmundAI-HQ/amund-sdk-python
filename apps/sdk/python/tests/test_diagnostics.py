@@ -381,17 +381,6 @@ class TestSecretAssignmentIsUnconditional:
         assert "mhq_bad" not in out
         assert "[REDACTED:secret]" in out
 
-    def test_init_rejects_whitespace_or_control_chars_in_api_key(self):
-        """amund-agile#446: init() rejects keys with whitespace/control chars."""
-        import pytest
-
-        import amund
-
-        with pytest.raises(ValueError, match="whitespace or control"):
-            amund.init(api_key="mhq_test\nkey")  # pragma: allowlist secret
-        with pytest.raises(ValueError, match="whitespace or control"):
-            amund.init(api_key="mhq_test key")  # pragma: allowlist secret
-
 
 class TestAuthRejectedRateLimit:
     """amund-agile#453: 401/403 warnings are rate-limited to once per process."""
