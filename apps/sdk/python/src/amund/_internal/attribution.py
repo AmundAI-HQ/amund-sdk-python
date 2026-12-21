@@ -111,16 +111,38 @@ def add_record_key(keys: dict[str, str], key_type: Any, key_value: Any) -> bool:
     return True
 
 
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
 def clean_agent_version(value: Any) -> str | None:
-    """Strip and truncate (to 128) a declared agent version; None if empty."""
+    """Strip control chars and whitespace, truncate (to 128); None if empty."""
     try:
         if value is None or isinstance(value, bool):
             return None
-        text = str(value).strip()
+        text = _CONTROL_CHARS_RE.sub("", str(value)).strip()
         return text[:MAX_AGENT_VERSION_LEN] or None
     except Exception as exc:  # noqa: BLE001
         logger.debug("amund: agent_version dropped: %s", exc)
         return None
+
+
+def resolve_agent_version_alias(
+    agent_version: str | None, release: str | None
+) -> str | None:
+    """Resolve ``release`` as an alias for ``agent_version`` (REL-ID-02).
+
+    Raises ``ValueError`` if both are provided and differ after validation.
+    """
+    if agent_version is not None and release is not None:
+        norm_av = clean_agent_version(agent_version)
+        norm_rel = clean_agent_version(release)
+        if norm_av != norm_rel:
+            raise ValueError(
+                f"amund: conflicting release={release!r} and "
+                f"agent_version={agent_version!r}; pass only one or matching values"
+            )
+        return norm_av
+    return clean_agent_version(release if release is not None else agent_version)
 
 
 def clean_process_id(value: Any) -> str | None:

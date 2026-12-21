@@ -1052,6 +1052,7 @@ class TracedRun:
         record_keys: dict[str, str | int] | None = None,
         process_id: str | None = None,
         agent_version: str | None = None,
+        release: str | None = None,
         harness_hash: str | None = None,
         harness_version: str | None = None,
         harness_channels_changed: list[str] | None = None,
@@ -1071,7 +1072,11 @@ class TracedRun:
         self._user_metadata = user_metadata
         self._record_keys = record_keys
         self._process_id = process_id
-        self._agent_version = agent_version
+        from amund._internal.attribution import (
+            resolve_agent_version_alias,  # noqa: PLC0415
+        )
+
+        self._agent_version = resolve_agent_version_alias(agent_version, release)
         # H2-C5: validated now (never raises); ``None`` when nothing was passed.
         harness_args = {
             "harness_hash": harness_hash,
@@ -1277,6 +1282,7 @@ def run(
     record_keys: dict[str, str | int] | None = None,
     process_id: str | None = None,
     agent_version: str | None = None,
+    release: str | None = None,
     harness_hash: str | None = None,
     harness_version: str | None = None,
     harness_channels_changed: list[str] | None = None,
@@ -1348,6 +1354,7 @@ def run(
         record_keys=record_keys,
         process_id=process_id,
         agent_version=agent_version,
+        release=release,
         harness_hash=harness_hash,
         harness_version=harness_version,
         harness_channels_changed=harness_channels_changed,

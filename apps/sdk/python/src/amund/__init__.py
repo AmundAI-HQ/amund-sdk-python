@@ -334,6 +334,7 @@ def init(
     redaction_extra_patterns: list[str] | None = None,
     source: str | None = None,
     agent_version: str | None = None,
+    release: str | None = None,
     capture_end_user: bool = False,
     propagate_trace_context: bool = True,
     capture_mcp_structured_content: bool | None = None,
@@ -422,9 +423,11 @@ def init(
             Pass ``True`` or ``False`` to explicitly override the env var for
             :func:`capture_mcp_tool_result`.
     """
+    from amund._internal.attribution import resolve_agent_version_alias  # noqa: PLC0415
     from amund.mcp_capture import set_capture_mcp_default  # noqa: PLC0415
     from amund.propagation import set_propagate_default  # noqa: PLC0415
 
+    resolved_agent_version = resolve_agent_version_alias(agent_version, release)
     set_propagate_default(propagate_trace_context)
     set_capture_mcp_default(capture_mcp_structured_content)
     # Resolve api_key: explicit arg wins, then env var. A missing, empty or
@@ -456,7 +459,7 @@ def init(
         redaction_disabled_patterns=redaction_disabled_patterns,
         redaction_extra_patterns=redaction_extra_patterns,
         source=source,
-        agent_version=agent_version,
+        agent_version=resolved_agent_version,
         capture_end_user=capture_end_user,
         harness_kwargs={
             "harness_hash": harness_hash,
