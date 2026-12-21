@@ -105,3 +105,15 @@ def test_main_handles_missing_malformed_and_non_dict_json(
     )
     assert rc != 0
     assert "expected top-level JSON object" in capsys.readouterr().err
+
+
+def test_main_handles_invalid_utf8_bytes(tmp_path: Path, capsys) -> None:
+    bad_utf8 = tmp_path / "bad_utf8.json"
+    bad_utf8.write_bytes(b"\xff\xfe\x00\x01")
+    rc = report.main(
+        [str(bad_utf8), "--weaver-version", "v0.30.0", "--semconv-version", "v1.41.0"]
+    )
+    err = capsys.readouterr().err
+    assert rc == 1
+    assert "error:" in err
+    assert "Traceback" not in err
