@@ -260,3 +260,75 @@ def test_compat_manifest_matches_capture_support() -> None:
     assert get_library_status("weaviate-client", "4.9.0")["status"] == "unsupported"
     for lib in ("mem0ai", "mem0"):
         assert manifest[lib]["adapters"][0]["status"] == "unsupported"
+
+
+def test_failing_vector_store_call_never_records_url_path_or_query_secrets(
+    monkeypatch,
+) -> None:
+    """Privacy audit: a failing direct vector-store call must record only the
+    exception class name, never raw exception text containing URL path or query
+    secrets (even when AMUND_CAPTURE_HTTP_PATHS/URLS are enabled, query strings
+    must never appear)."""
+    path_secret = "canary-vec-path-secret-8a1f"  # pragma: allowlist secret
+    query_secret = "canary-vec-query-secret-4c9e"  # pragma: allowlist secret
+    failing_url = (
+        f"https://cluster.example.qdrant.io/collections/{path_secret}"
+        f"/points/query?api_key={query_secret}"
+    )
+
+    for var in ("AMUND_CAPTURE_HTTP_PATHS", "AMUND_CAPTURE_HTTP_URLS"):
+        monkeypatch.delenv(var, raising=False)
+
+    def _httpx_fail(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(f"cannot reach {request.url}")
+
+    class _RequestsFailAdapter(requests.adapters.BaseAdapter):
+        def send(self, request, **kwargs):  # type: ignore[no-untyped-def]
+            raise requests.ConnectionError(f"connection failed for url: {request.url}")
+
+        def close(self):  # type: ignore[no-untyped-def]
+            return None
+
+    with run("vec-privacy-default"):
+        with (
+            httpx.Client(transport=httpx.MockTransport(_httpx_fail)) as client,
+            pytest.raises(httpx.ConnectError),
+        ):
+            client.post(failing_url, json={"vector": [0.1, 0.2]})
+
+        session = requests.Session()
+        session.mount("https://cluster.example.qdrant.io", _RequestsFailAdapter())
+        with pytest.raises(requests.ConnectionError):
+            session.post(failing_url, json={"vector": [0.1, 0.2]})
+
+    spans = _get_last_trace()["spans"]
+    ret_spans = [s for s in spans if s["type"] == "retriever"]
+    assert len(ret_spans) == 2
+    assert ret_spans[0]["status"] == "failed"
+    assert ret_spans[0]["error_message"] == "ConnectError"
+    assert ret_spans[1]["status"] == "failed"
+    assert ret_spans[1]["error_message"] == "ConnectionError"
+
+    serialized = json.dumps(spans)
+    assert path_secret not in serialized
+    assert query_secret not in serialized
+
+    # Even with path and URL capture opted in, the query secret and raw
+    # exception text must never be recorded.
+    monkeypatch.setenv("AMUND_CAPTURE_HTTP_PATHS", "1")
+    monkeypatch.setenv("AMUND_CAPTURE_HTTP_URLS", "1")
+    with (
+        run("vec-privacy-paths-on"),
+        httpx.Client(transport=httpx.MockTransport(_httpx_fail)) as client,
+        pytest.raises(httpx.ConnectError),
+    ):
+        client.post(failing_url, json={"vector": [0.1, 0.2]})
+
+    opt_in_spans = _get_last_trace()["spans"]
+    opt_in_ret = [s for s in opt_in_spans if s["type"] == "retriever"]
+    assert len(opt_in_ret) == 1
+    assert opt_in_ret[0]["status"] == "failed"
+    assert opt_in_ret[0]["error_message"] == "ConnectError"
+    assert query_secret not in json.dumps(opt_in_spans)
+    assert path_secret in opt_in_ret[0]["metadata"]["url.path"]
+    assert query_secret not in opt_in_ret[0]["metadata"]["url.full"]

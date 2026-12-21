@@ -150,7 +150,7 @@ def test_zero_canaries_in_exported_spans(engine):
 
         # HTTP via httpx: query, headers, body, failing transport
         def handler(request: httpx.Request) -> httpx.Response:
-            if "/fail" in request.url.path:
+            if "/fail" in request.url.path or "/points/query" in request.url.path:
                 raise httpx.ConnectError(f"cannot reach {request.url}")
             return httpx.Response(500, text=BODY)
 
@@ -163,6 +163,11 @@ def test_zero_canaries_in_exported_spans(engine):
         )
         with pytest.raises(httpx.ConnectError):
             client.get(f"https://api.pii-audit.test/fail?email={EMAIL}&token={TOKEN}")
+        with pytest.raises(httpx.ConnectError):
+            client.post(
+                f"https://cluster.example.qdrant.io/collections/{IN_PATH}/points/query?token={TOKEN}&email={EMAIL}",
+                json={"query": [0.1, 0.2]},
+            )
 
         # HTTP via requests
         session = requests.Session()
@@ -203,6 +208,7 @@ def test_zero_canaries_in_exported_spans(engine):
     kinds = [s["type"] for s in trace["spans"]]
     assert kinds.count("db") >= 6
     assert kinds.count("http") >= 4
+    assert kinds.count("retriever") >= 1
     queue_spans = [
         s for s in trace["spans"] if (s.get("metadata") or {}).get("messaging.system")
     ]

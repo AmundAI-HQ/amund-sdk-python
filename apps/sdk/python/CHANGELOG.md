@@ -9,22 +9,43 @@ The Python and TypeScript SDKs version **independently** — they share `0.4.0` 
 their first public release because they reached feature parity there, not
 because they are released in lockstep. Expect the numbers to diverge.
 
-## [Unreleased]
+## [0.13.0]
 
 ### Changed
 
-- **URL paths are no longer recorded by default.** Web request steps kept the path of the address,
-  such as `/users/42`. Paths can hold IDs, email addresses and secrets: Slack webhook and Telegram
-  bot URLs carry their token in the path, and redaction doesn't catch those. Steps now show the
-  method, host and status only. To keep recording paths, set `AMUND_CAPTURE_HTTP_PATHS=1`.
+- **BREAKING: URL paths are no longer recorded by default (#43).** Web request steps kept the path
+  of the address, such as `/users/42`. Paths can hold IDs, email addresses and secrets: Slack webhook
+  and Telegram bot URLs carry their token in the path, and redaction doesn't catch those. Steps now
+  show the method, host and status only. To keep recording paths, set `AMUND_CAPTURE_HTTP_PATHS=1`.
   `AMUND_CAPTURE_HTTP_URLS=1` still records the full address, without the query string.
 
 - **`AMUND_SDK_DISABLE_TELEMETRY=1` also stops the list of imported libraries.** `init()` sends the
   names and versions of the AI and database libraries your app imports. Until now only
   `AMUND_DISABLED=1` stopped that, and it turns off the whole SDK.
 
+### Added
+
+- **Opt-in MCP `structuredContent`, task handle and `traceparent` capture (#44, #47).** Off by
+  default; enable with `AMUND_CAPTURE_MCP_STRUCTURED_CONTENT=1` or
+  `init(capture_mcp_structured_content=True)`. Manual helper only (no MCP auto-instrumentation yet);
+  captured `structuredContent`, `mcp.task.status` and task results are audit-only and never evidence
+  of success or task completion. Applies always-on edge redaction (including nested containers under
+  secret keys), a 16 KiB UTF-8-safe cap (`mcp.capture.truncated: true`), opaque `task_id`
+  validation, and W3C `traceparent` validation (including `flags`). Exports
+  `capture_mcp_tool_result`, `extract_mcp_traceparent`, `is_mcp_capture_enabled`,
+  `validate_task_id`, `DEFAULT_MAX_MCP_BYTES`, `MAX_MCP_TASK_ID_LEN`, and all 7 `MCP_*_ATTR`
+  constants.
+- **`delivery_stats()` and boolean `flush()` diagnostics (#41).** Exposes local delivery counters
+  (`spans_sent`, `spans_dropped`, `in_flight`, `queued`, `last_export_error`, `last_export_error_at`,
+  `last_export_success_at`) and returns whether `flush(timeout)` drained cleanly.
+
 ### Fixed
 
+- **Failing direct vector-store calls no longer record raw exception text.** Previously, a failed
+  direct HTTP vector-store call (`retriever` / `memory` span) stored the raw exception message on
+  the span, which could contain the full URL including path and query-string secrets. It now records
+  only the exception class name, matching HTTP capture.
+- **Redaction preserves JSON structure and redacts escaped JSON secrets (#40).**
 - **A badly pasted API key no longer crashes your app.** `init()` raised `ValueError` when the key
   had a space or line break inside it. It now logs one warning, without the key, and the SDK stays
   off. The same goes for a key read from `AMUND_API_KEY`. Spaces and line breaks around a key passed

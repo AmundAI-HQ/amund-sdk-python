@@ -726,26 +726,27 @@ def _classify_vector_store(host: str | None, url_or_path: Any) -> str | None:
         return None
 
 
-class _VectorSpanContext:
-    """Thin wrapper around a `span(...)` context manager that stamps
-    `memory_type` and `memory_op_type` once `__enter__` opens the span."""
+class _VectorSpanContext(_SafeErrorSpan):
+    """Wrap a vector-store `span(...)` context manager so propagating
+    exceptions are recorded by class only (matching ``_http_span``) and
+    ``memory_type`` / ``memory_op_type`` are stamped once ``__enter__`` opens
+    the span."""
+
+    __slots__ = ("_mem_type", "_op_type")
 
     def __init__(self, inner: Any, mem_type: str, op_type: str) -> None:
-        self._inner = inner
+        super().__init__(inner, _http_error_message)
         self._mem_type = mem_type
         self._op_type = op_type
 
     def __enter__(self) -> Any:
-        sp = self._inner.__enter__()
+        sp = super().__enter__()
         try:
             sp.set_metadata("memory_type", self._mem_type)
             sp.set_metadata("memory_op_type", self._op_type)
         except Exception:  # noqa: BLE001
             pass
         return sp
-
-    def __exit__(self, *exc: Any) -> Any:
-        return self._inner.__exit__(*exc)
 
 
 def _open_outbound_span(method: Any, host: str | None, url_or_path: Any) -> Any:
