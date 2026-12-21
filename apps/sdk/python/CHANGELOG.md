@@ -29,6 +29,10 @@ because they are released in lockstep. Expect the numbers to diverge.
   had a space or line break inside it. It now logs one warning, without the key, and the SDK stays
   off. The same goes for a key read from `AMUND_API_KEY`. Spaces and line breaks around a key passed
   to `init()` are ignored, as they already were for `AMUND_API_KEY`.
+- **LangChain calls are captured again in apps that never build a graph.** When a library loaded only
+  part of LangGraph (`langchain-mcp-adapters` imports `langgraph.types`), the LangChain/LangGraph
+  adapter never installed and no model call was traced, with no warning. Affects 0.9.1 to 0.12.1.
+- **Times such as `14:05:09` are no longer redacted as IPv6 addresses.**
 
 ## [0.12.1] — 2026-12-19
 
