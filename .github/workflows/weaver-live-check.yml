@@ -108,6 +108,7 @@ jobs:
             {
               echo "> **WARNING: Weaver live-check did not produce live_check.json** — check job logs."
             } >> "${GITHUB_STEP_SUMMARY}"
+            exit 1
           fi
 
       - name: Upload live-check report
