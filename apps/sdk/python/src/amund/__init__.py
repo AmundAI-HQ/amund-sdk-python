@@ -51,6 +51,13 @@ from amund._internal.harness import compute_harness_hash
 from amund._internal.redaction import RedactionConfig
 from amund._version import __version__
 from amund.client import _Client
+from amund.mcp_capture import (
+    capture_mcp_tool_result,
+    extract_mcp_traceparent,
+    is_mcp_capture_enabled,
+    set_capture_mcp_default,
+    validate_task_id,
+)
 from amund.outcomes import (
     DEFAULT_OUTCOME_SOURCE,
     DEFAULT_OUTCOME_TIMEOUT_SECONDS,
@@ -140,6 +147,11 @@ __all__ = [
     "BAGGAGE_RECORD_KEY_PREFIX",
     "inject_traceparent",
     "extract_traceparent",
+    # MCP structured-content capture (flagged, off by default)
+    "capture_mcp_tool_result",
+    "extract_mcp_traceparent",
+    "is_mcp_capture_enabled",
+    "validate_task_id",
     "inject_process_baggage",
     "extract_process_baggage",
     # Public types (the class itself is private — only the data shape is exported)
@@ -307,6 +319,7 @@ def init(
     agent_version: str | None = None,
     capture_end_user: bool = False,
     propagate_trace_context: bool = True,
+    capture_mcp_structured_content: bool | None = None,
     harness_hash: str | None = None,
     harness_version: str | None = None,
     harness_channels_changed: list[str] | None = None,
@@ -391,6 +404,7 @@ def init(
     from amund.propagation import set_propagate_default  # noqa: PLC0415
 
     set_propagate_default(propagate_trace_context)
+    set_capture_mcp_default(capture_mcp_structured_content)
     # Resolve api_key: explicit arg wins, then env var. A missing, empty or
     # non-string key never raises (MHQ-1922), nor does a malformed one: a deploy
     # with a missing or badly pasted variable must not crash at startup. It logs
@@ -1042,6 +1056,7 @@ def _reset_for_testing() -> None:
     from amund.propagation import set_propagate_default  # noqa: PLC0415
 
     set_propagate_default(None)
+    set_capture_mcp_default(None)
     if _client is not None:
         _client._reset_for_testing()  # noqa: SLF001 — test-only fast teardown
         _client = None

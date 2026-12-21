@@ -168,6 +168,14 @@ def is_auto_detect_disabled() -> bool:
     return _truthy(get("DISABLE_AUTO_DETECT"))
 
 
+def is_mcp_structured_content_enabled() -> bool:
+    """True when AMUND_CAPTURE_MCP_STRUCTURED_CONTENT is truthy.
+
+    Off by default (amund-agile#623 / claims-ledger spec §9).
+    """
+    return _truthy(get("CAPTURE_MCP_STRUCTURED_CONTENT"))
+
+
 def get_internal_source() -> str | None:
     """Return AMUND_INTERNAL_SOURCE if set to a recognised value, else None.
 
