@@ -43,44 +43,44 @@ jobs:
     timeout-minutes: 5
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
 
       - name: Install Weaver (pinned SHA-256)
         run: |
           set -euo pipefail
-          curl -sSL --retry 5 --retry-all-errors --connect-timeout 15 \
-            -o /tmp/weaver.tar.xz \
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 \
+            -o "${RUNNER_TEMP}/weaver.tar.xz" \
             "https://github.com/open-telemetry/weaver/releases/download/${WEAVER_VERSION}/weaver-x86_64-unknown-linux-gnu.tar.xz"
-          echo "${WEAVER_SHA256}  /tmp/weaver.tar.xz" | sha256sum -c -
-          mkdir -p /tmp/weaver-bin
-          tar -xJf /tmp/weaver.tar.xz -C /tmp/weaver-bin --strip-components=1
-          /tmp/weaver-bin/weaver --version
+          echo "${WEAVER_SHA256}  ${RUNNER_TEMP}/weaver.tar.xz" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/weaver-bin"
+          tar -xJf "${RUNNER_TEMP}/weaver.tar.xz" -C "${RUNNER_TEMP}/weaver-bin" --strip-components=1
+          "${RUNNER_TEMP}/weaver-bin/weaver" --version
 
       - name: Fetch semantic-conventions registry (pinned SHA-256)
         run: |
           set -euo pipefail
-          curl -sSL --retry 5 --retry-all-errors --connect-timeout 15 \
-            -o /tmp/semconv.tar.gz \
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 \
+            -o "${RUNNER_TEMP}/semconv.tar.gz" \
             "https://github.com/open-telemetry/semantic-conventions/archive/refs/tags/${SEMCONV_VERSION}.tar.gz"
-          echo "${SEMCONV_SHA256}  /tmp/semconv.tar.gz" | sha256sum -c -
-          mkdir -p /tmp/semconv
-          tar -xzf /tmp/semconv.tar.gz -C /tmp/semconv --strip-components=1
+          echo "${SEMCONV_SHA256}  ${RUNNER_TEMP}/semconv.tar.gz" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/semconv"
+          tar -xzf "${RUNNER_TEMP}/semconv.tar.gz" -C "${RUNNER_TEMP}/semconv" --strip-components=1
 
       - name: Run Weaver live-check on representative Python SDK fixtures
         run: |
           set -euo pipefail
-          mkdir -p /tmp/weaver-out
-          /tmp/weaver-bin/weaver registry live-check \
-            --registry /tmp/semconv/model \
+          mkdir -p "${RUNNER_TEMP}/weaver-out"
+          "${RUNNER_TEMP}/weaver-bin/weaver" registry live-check \
+            --registry "${RUNNER_TEMP}/semconv/model" \
             --input-source scripts/weaver/fixtures/python_sdk_spans.json \
             --input-format json \
             --no-stream \
             --format json \
-            --output /tmp/weaver-out \
+            --output "${RUNNER_TEMP}/weaver-out" \
             --skip-policies \
             --fail-on none
 
@@ -88,22 +88,32 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          if [ -f /tmp/weaver-out/live_check.json ]; then
-            python3 scripts/weaver_live_check_report.py \
-              /tmp/weaver-out/live_check.json \
+          mkdir -p "${RUNNER_TEMP}/weaver-out"
+          if [ -f "${RUNNER_TEMP}/weaver-out/live_check.json" ]; then
+            if ! python3 scripts/weaver_live_check_report.py \
+              "${RUNNER_TEMP}/weaver-out/live_check.json" \
               --weaver-version "${WEAVER_VERSION}" \
               --semconv-version "${SEMCONV_VERSION}" \
-              --label "morse-sdk-python fixtures" \
-              --out /tmp/weaver-out/report.md \
-              >> "${GITHUB_STEP_SUMMARY}"
+              --label "amund-sdk-python" \
+              --out "${RUNNER_TEMP}/weaver-out/report.md" \
+              >> "${GITHUB_STEP_SUMMARY}"; then
+              echo "::warning::Weaver report script failed to render live_check.json."
+              {
+                echo "> **WARNING: Weaver live-check report generation failed** — check job logs."
+              } >> "${GITHUB_STEP_SUMMARY}"
+              exit 1
+            fi
           else
             echo "::warning::Weaver live_check.json was not produced."
+            {
+              echo "> **WARNING: Weaver live-check did not produce live_check.json** — check job logs."
+            } >> "${GITHUB_STEP_SUMMARY}"
           fi
 
       - name: Upload live-check report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: weaver-live-check-report-python
-          path: /tmp/weaver-out/
+          path: ${{ runner.temp }}/weaver-out/
           retention-days: 7
