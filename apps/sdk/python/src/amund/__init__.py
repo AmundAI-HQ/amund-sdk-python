@@ -52,10 +52,18 @@ from amund._internal.redaction import RedactionConfig
 from amund._version import __version__
 from amund.client import _Client
 from amund.mcp_capture import (
+    DEFAULT_MAX_MCP_BYTES,
+    MAX_MCP_TASK_ID_LEN,
+    MCP_CAPTURE_TRUNCATED_ATTR,
+    MCP_STRUCTURED_CONTENT_ATTR,
+    MCP_TASK_ARGUMENTS_ATTR,
+    MCP_TASK_ID_ATTR,
+    MCP_TASK_STATUS_AT_ATTR,
+    MCP_TASK_STATUS_ATTR,
+    MCP_TRACEPARENT_ATTR,
     capture_mcp_tool_result,
     extract_mcp_traceparent,
     is_mcp_capture_enabled,
-    set_capture_mcp_default,
     validate_task_id,
 )
 from amund.outcomes import (
@@ -148,6 +156,15 @@ __all__ = [
     "inject_traceparent",
     "extract_traceparent",
     # MCP structured-content capture (flagged, off by default)
+    "DEFAULT_MAX_MCP_BYTES",
+    "MAX_MCP_TASK_ID_LEN",
+    "MCP_CAPTURE_TRUNCATED_ATTR",
+    "MCP_STRUCTURED_CONTENT_ATTR",
+    "MCP_TASK_ARGUMENTS_ATTR",
+    "MCP_TASK_ID_ATTR",
+    "MCP_TASK_STATUS_AT_ATTR",
+    "MCP_TASK_STATUS_ATTR",
+    "MCP_TRACEPARENT_ATTR",
     "capture_mcp_tool_result",
     "extract_mcp_traceparent",
     "is_mcp_capture_enabled",
@@ -400,7 +417,12 @@ def init(
             call's ``llm`` span) to model calls made inside a trace, so a
             gateway that forwards it (LiteLLM) joins the same trace. Set False,
             or ``AMUND_PROPAGATE_TRACE_CONTEXT=false``, to send nothing.
+        capture_mcp_structured_content: Opt-in, default None (defers to
+            ``AMUND_CAPTURE_MCP_STRUCTURED_CONTENT``, which is off by default).
+            Pass ``True`` or ``False`` to explicitly override the env var for
+            :func:`capture_mcp_tool_result`.
     """
+    from amund.mcp_capture import set_capture_mcp_default  # noqa: PLC0415
     from amund.propagation import set_propagate_default  # noqa: PLC0415
 
     set_propagate_default(propagate_trace_context)
@@ -1053,6 +1075,7 @@ def _reset_for_testing() -> None:
     global _prompt_link_logged, _malformed_key_warning_emitted
     _prompt_link_logged = False
     _malformed_key_warning_emitted = False
+    from amund.mcp_capture import set_capture_mcp_default  # noqa: PLC0415
     from amund.propagation import set_propagate_default  # noqa: PLC0415
 
     set_propagate_default(None)
