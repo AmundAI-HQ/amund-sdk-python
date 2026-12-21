@@ -50,6 +50,7 @@ _TASK_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _URL_SCHEME_RE = re.compile(
     r"^(?:https?|ftp|file|data|javascript|gopher|dict|ws|wss):", re.IGNORECASE
 )
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 _DEFAULT_REDACTION_CONFIG: RedactionConfig = RedactionConfig.build(enabled=True)
 _init_capture_mcp: bool | None = None
@@ -76,8 +77,10 @@ def validate_task_id(value: Any) -> str | None:
     """Validate an MCP ``task_id`` as an opaque identifier.
 
     Rejects non-strings, empty strings, values longer than ``MAX_MCP_TASK_ID_LEN``,
-    URLs (any ``scheme:`` or ``://``), path separators, whitespace, and control
-    characters. Returns the stripped string or ``None`` if invalid.
+    strings containing ``://``, URLs matching the 9-scheme denylist
+    (``http``, ``https``, ``ftp``, ``file``, ``data``, ``javascript``,
+    ``gopher``, ``dict``, ``ws``, ``wss``), path separators, whitespace, and
+    control characters. Returns the validated string or ``None`` if invalid.
     """
     if not isinstance(value, str):
         return None
@@ -153,10 +156,36 @@ def _serialize_redacted(
     serialized = json.dumps(
         redacted, sort_keys=True, separators=(",", ":"), default=str
     )
-    # Run string-level redaction on the serialized JSON so key-context patterns
-    # (``secret_assignment``: ``"password":"..."``) also fire on dict entries.
-    serialized = redaction_config.redact_string(serialized)
+    # ``secret_assignment`` is already enforced structurally by ``redact_value``
+    # (including nested lists/dicts under secret keys). Re-running the text
+    # regex on JSON output would corrupt ``{"api_key":{...}}`` / ``{"password":[...]}``.
+    # Keep all other enabled patterns + custom patterns running on the final
+    # string in case ``default=str`` emitted a secret.
+    if "secret_assignment" in redaction_config.enabled_patterns:
+        post_config = RedactionConfig(
+            enabled=redaction_config.enabled,
+            enabled_patterns=redaction_config.enabled_patterns - {"secret_assignment"},
+            extra_patterns=redaction_config.extra_patterns,
+        )
+        serialized = post_config.redact_string(serialized)
+    else:
+        serialized = redaction_config.redact_string(serialized)
     return _truncate_utf8(serialized, max_bytes)
+
+
+def _sanitize_task_str(
+    value: Any,
+    *,
+    redaction_config: RedactionConfig,
+    max_len: int,
+) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = _CONTROL_CHARS_RE.sub("", value).strip()
+    if not cleaned:
+        return None
+    redacted = redaction_config.redact_string(cleaned)
+    return redacted[:max_len]
 
 
 def _extract_attr(obj: Any, *names: str) -> Any:
@@ -187,87 +216,108 @@ def capture_mcp_tool_result(
     the payload. When ``span_metadata`` is provided, the captured attributes are
     also written into it (without overwriting unrelated keys).
 
-    Never raises; invalid fields are silently dropped so tool calls are never
-    disrupted.
+    Audit-only guardrail: captured data (including ``mcp.task.status`` and
+    ``mcp.structured_content``) is inert telemetry for audit and debugging only —
+    it is NEVER evidence of success, business outcome, or task completion.
+
+    Never raises and always returns a ``dict`` (``{}`` on error, including
+    circular references) so tool calls are never disrupted.
     """
-    if not is_mcp_capture_enabled():
+    try:
+        if not is_mcp_capture_enabled():
+            return {}
+
+        effective_max = (
+            max_bytes
+            if isinstance(max_bytes, int)
+            and not isinstance(max_bytes, bool)
+            and max_bytes > 0
+            else DEFAULT_MAX_MCP_BYTES
+        )
+        config = _resolve_redaction_config(redaction_config)
+        captured: dict[str, Any] = {}
+        truncated = False
+
+        # 1. MCP structuredContent
+        structured = _extract_attr(result, "structuredContent", "structured_content")
+        if structured is not None and _is_valid_structured_value(structured):
+            text, was_trunc = _serialize_redacted(
+                structured, redaction_config=config, max_bytes=effective_max
+            )
+            captured[MCP_STRUCTURED_CONTENT_ATTR] = text
+            truncated = truncated or was_trunc
+
+        # 2. Task handle: task_id, status, status_at, arguments
+        task_obj = _extract_attr(result, "task")
+        raw_task_id = (
+            _extract_attr(task_obj, "task_id", "taskId", "id")
+            if task_obj is not None
+            else None
+        )
+        if raw_task_id is None:
+            raw_task_id = _extract_attr(result, "task_id", "taskId")
+        task_id = validate_task_id(raw_task_id)
+        if task_id is not None:
+            captured[MCP_TASK_ID_ATTR] = task_id
+
+        raw_status = _extract_attr(task_obj, "status") if task_obj is not None else None
+        if raw_status is None:
+            raw_status = _extract_attr(result, "status")
+        if task_id is not None:
+            sanitized_status = _sanitize_task_str(
+                raw_status, redaction_config=config, max_len=MAX_MCP_STATUS_LEN
+            )
+            if sanitized_status is not None:
+                captured[MCP_TASK_STATUS_ATTR] = sanitized_status
+
+        raw_status_at = (
+            _extract_attr(task_obj, "status_at", "statusAt")
+            if task_obj is not None
+            else None
+        )
+        if raw_status_at is None:
+            raw_status_at = _extract_attr(result, "status_at", "statusAt")
+        if task_id is not None:
+            sanitized_status_at = _sanitize_task_str(
+                raw_status_at, redaction_config=config, max_len=MAX_MCP_STATUS_AT_LEN
+            )
+            if sanitized_status_at is not None:
+                captured[MCP_TASK_STATUS_AT_ATTR] = sanitized_status_at
+
+        explicit_args = task_arguments is not None
+        raw_args = task_arguments
+        if raw_args is None and task_id is not None:
+            if task_obj is not None:
+                raw_args = _extract_attr(task_obj, "arguments")
+            if raw_args is None:
+                raw_args = _extract_attr(result, "arguments")
+        if (
+            (explicit_args or task_id is not None)
+            and raw_args is not None
+            and _is_valid_structured_value(raw_args)
+        ):
+            text, was_trunc = _serialize_redacted(
+                raw_args, redaction_config=config, max_bytes=effective_max
+            )
+            captured[MCP_TASK_ARGUMENTS_ATTR] = text
+            truncated = truncated or was_trunc
+
+        # 3. W3C traceparent from MCP _meta
+        meta = _extract_attr(result, "_meta", "meta")
+        if isinstance(meta, dict):
+            traceparent = extract_mcp_traceparent(meta)
+            if traceparent is not None:
+                captured[MCP_TRACEPARENT_ATTR] = traceparent
+
+        if truncated:
+            captured[MCP_CAPTURE_TRUNCATED_ATTR] = True
+
+        if span_metadata is not None and captured:
+            span_metadata.update(captured)
+
+        return captured
+    except Exception:  # noqa: BLE001
         return {}
-
-    effective_max = (
-        max_bytes
-        if isinstance(max_bytes, int) and max_bytes > 0
-        else DEFAULT_MAX_MCP_BYTES
-    )
-    config = _resolve_redaction_config(redaction_config)
-    captured: dict[str, Any] = {}
-    truncated = False
-
-    # 1. MCP structuredContent
-    structured = _extract_attr(result, "structuredContent", "structured_content")
-    if structured is not None and _is_valid_structured_value(structured):
-        text, was_trunc = _serialize_redacted(
-            structured, redaction_config=config, max_bytes=effective_max
-        )
-        captured[MCP_STRUCTURED_CONTENT_ATTR] = text
-        truncated = truncated or was_trunc
-
-    # 2. Task handle: task_id, status, status_at, arguments
-    task_obj = _extract_attr(result, "task")
-    raw_task_id = (
-        _extract_attr(task_obj, "task_id", "taskId", "id")
-        if task_obj is not None
-        else None
-    )
-    if raw_task_id is None:
-        raw_task_id = _extract_attr(result, "task_id", "taskId")
-    task_id = validate_task_id(raw_task_id)
-    if task_id is not None:
-        captured[MCP_TASK_ID_ATTR] = task_id
-
-    raw_status = _extract_attr(task_obj, "status") if task_obj is not None else None
-    if raw_status is None:
-        raw_status = _extract_attr(result, "status")
-    if task_id is not None and isinstance(raw_status, str) and raw_status.strip():
-        captured[MCP_TASK_STATUS_ATTR] = raw_status.strip()[:MAX_MCP_STATUS_LEN]
-
-    raw_status_at = (
-        _extract_attr(task_obj, "status_at", "statusAt")
-        if task_obj is not None
-        else None
-    )
-    if raw_status_at is None:
-        raw_status_at = _extract_attr(result, "status_at", "statusAt")
-    if task_id is not None and isinstance(raw_status_at, str) and raw_status_at.strip():
-        captured[MCP_TASK_STATUS_AT_ATTR] = raw_status_at.strip()[
-            :MAX_MCP_STATUS_AT_LEN
-        ]
-
-    raw_args = task_arguments
-    if raw_args is None and task_obj is not None:
-        raw_args = _extract_attr(task_obj, "arguments")
-    if raw_args is None:
-        raw_args = _extract_attr(result, "arguments")
-    if raw_args is not None and _is_valid_structured_value(raw_args):
-        text, was_trunc = _serialize_redacted(
-            raw_args, redaction_config=config, max_bytes=effective_max
-        )
-        captured[MCP_TASK_ARGUMENTS_ATTR] = text
-        truncated = truncated or was_trunc
-
-    # 3. W3C traceparent from MCP _meta
-    meta = _extract_attr(result, "_meta", "meta")
-    if isinstance(meta, dict):
-        traceparent = extract_mcp_traceparent(meta)
-        if traceparent is not None:
-            captured[MCP_TRACEPARENT_ATTR] = traceparent
-
-    if truncated:
-        captured[MCP_CAPTURE_TRUNCATED_ATTR] = True
-
-    if span_metadata is not None and captured:
-        span_metadata.update(captured)
-
-    return captured
 
 
 def _reset_for_testing() -> None:
