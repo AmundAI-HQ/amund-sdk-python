@@ -1,0 +1,42 @@
+[
+  {
+    "span": {
+      "name": "chat python_sdk_llm",
+      "kind": "client",
+      "attributes": [
+        { "name": "gen_ai.request.model", "value": "gpt-4o-mini" },
+        { "name": "gen_ai.system", "value": "openai" },
+        { "name": "gen_ai.usage.input_tokens", "value": 120 },
+        { "name": "gen_ai.usage.output_tokens", "value": 45 },
+        { "name": "gen_ai.usage.cache_read_input_tokens", "value": 32 },
+        { "name": "amund.span_type", "value": "llm" },
+        { "name": "amund.cost_usd", "value": "0.0001" }
+      ]
+    }
+  },
+  {
+    "span": {
+      "name": "execute_tool python_sdk_tool_with_retry",
+      "kind": "internal",
+      "attributes": [
+        { "name": "gen_ai.operation.name", "value": "execute_tool" },
+        { "name": "gen_ai.tool.name", "value": "fetch_order" },
+        { "name": "gen_ai.tool.call.id", "value": "call_py_001" },
+        { "name": "amund.span_type", "value": "tool" },
+        { "name": "error.type", "value": "timeout" },
+        { "name": "amund.retry.count", "value": 2 }
+      ]
+    }
+  },
+  {
+    "span": {
+      "name": "execute_tool python_sdk_tool_missing_call_id",
+      "kind": "internal",
+      "attributes": [
+        { "name": "gen_ai.operation.name", "value": "execute_tool" },
+        { "name": "gen_ai.tool.name", "value": "update_ticket" },
+        { "name": "amund.span_type", "value": "tool" }
+      ]
+    }
+  }
+]
