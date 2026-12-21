@@ -1,0 +1,109 @@
+# OTel Weaver live-check against pinned GenAI semantic conventions.
+# Spec ref: claims-ledger-implementation-spec-v1 §8, §9 (amund-agile#624).
+#
+# IMPORTANT:
+# - GenAI agent spans are still Development status in OpenTelemetry semantic
+#   conventions; both Weaver and the semconv archive are pinned and SHA-256
+#   verified below.
+# - Conformance is reported as conformance only — NEVER as success.
+# - Starts non-blocking (continue-on-error: true) until the founder promotes it.
+name: Weaver live-check (non-blocking)
+
+on:
+  pull_request:
+    paths:
+      - "apps/sdk/python/**"
+      - "scripts/weaver/**"
+      - "scripts/weaver_live_check_report.py"
+      - ".github/workflows/weaver-live-check.yml"
+  schedule:
+    - cron: "30 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weaver-live-check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WEAVER_VERSION: v0.30.0
+  # Verified from open-telemetry/weaver release v0.30.0 (weaver-x86_64-unknown-linux-gnu.tar.xz).
+  WEAVER_SHA256: 2df1261d2418029ca881d90eb1409a1d187d0f807b0b5f2ca8569c7ff5eb7791 # pragma: allowlist secret
+  # Pinned to v1.41.0: retains full model/gen-ai/{spans,events,metrics,registry}.yaml
+  # and model/mcp/*.yaml (GenAI agent spans are still Development status).
+  SEMCONV_VERSION: v1.41.0
+  SEMCONV_SHA256: fb8cb1b41fb1009bf4713cfeba71d299503942699a121f2f91efc8dff43ca4df # pragma: allowlist secret
+
+jobs:
+  weaver-live-check:
+    name: Weaver live-check (conformance only, non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Weaver (pinned SHA-256)
+        run: |
+          set -euo pipefail
+          curl -sSL --retry 5 --retry-all-errors --connect-timeout 15 \
+            -o /tmp/weaver.tar.xz \
+            "https://github.com/open-telemetry/weaver/releases/download/${WEAVER_VERSION}/weaver-x86_64-unknown-linux-gnu.tar.xz"
+          echo "${WEAVER_SHA256}  /tmp/weaver.tar.xz" | sha256sum -c -
+          mkdir -p /tmp/weaver-bin
+          tar -xJf /tmp/weaver.tar.xz -C /tmp/weaver-bin --strip-components=1
+          /tmp/weaver-bin/weaver --version
+
+      - name: Fetch semantic-conventions registry (pinned SHA-256)
+        run: |
+          set -euo pipefail
+          curl -sSL --retry 5 --retry-all-errors --connect-timeout 15 \
+            -o /tmp/semconv.tar.gz \
+            "https://github.com/open-telemetry/semantic-conventions/archive/refs/tags/${SEMCONV_VERSION}.tar.gz"
+          echo "${SEMCONV_SHA256}  /tmp/semconv.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/semconv
+          tar -xzf /tmp/semconv.tar.gz -C /tmp/semconv --strip-components=1
+
+      - name: Run Weaver live-check on representative Python SDK fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/weaver-out
+          /tmp/weaver-bin/weaver registry live-check \
+            --registry /tmp/semconv/model \
+            --input-source scripts/weaver/fixtures/python_sdk_spans.json \
+            --input-format json \
+            --no-stream \
+            --format json \
+            --output /tmp/weaver-out \
+            --skip-policies \
+            --fail-on none
+
+      - name: Render conformance-only report
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -f /tmp/weaver-out/live_check.json ]; then
+            python3 scripts/weaver_live_check_report.py \
+              /tmp/weaver-out/live_check.json \
+              --weaver-version "${WEAVER_VERSION}" \
+              --semconv-version "${SEMCONV_VERSION}" \
+              --label "morse-sdk-python fixtures" \
+              --out /tmp/weaver-out/report.md \
+              >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "::warning::Weaver live_check.json was not produced."
+          fi
+
+      - name: Upload live-check report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weaver-live-check-report-python
+          path: /tmp/weaver-out/
+          retention-days: 7
