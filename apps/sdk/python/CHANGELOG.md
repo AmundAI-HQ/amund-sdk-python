@@ -25,10 +25,16 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ### Added
 
-- **Opt-in MCP `structuredContent`, task handle and `traceparent` capture (#44).** Off by default;
-  enable with `AMUND_CAPTURE_MCP_STRUCTURED_CONTENT=1` or
-  `init(capture_mcp_structured_content=True)`. Exports `capture_mcp_tool_result`,
-  `extract_mcp_traceparent`, `is_mcp_capture_enabled`, and `validate_task_id`.
+- **Opt-in MCP `structuredContent`, task handle and `traceparent` capture (#44, #47).** Off by
+  default; enable with `AMUND_CAPTURE_MCP_STRUCTURED_CONTENT=1` or
+  `init(capture_mcp_structured_content=True)`. Manual helper only (no MCP auto-instrumentation yet);
+  captured `structuredContent`, `mcp.task.status` and task results are audit-only and never evidence
+  of success or task completion. Applies always-on edge redaction (including nested containers under
+  secret keys), a 16 KiB UTF-8-safe cap (`mcp.capture.truncated: true`), opaque `task_id`
+  validation, and W3C `traceparent` validation (including `flags`). Exports
+  `capture_mcp_tool_result`, `extract_mcp_traceparent`, `is_mcp_capture_enabled`,
+  `validate_task_id`, `DEFAULT_MAX_MCP_BYTES`, `MAX_MCP_TASK_ID_LEN`, and all 7 `MCP_*_ATTR`
+  constants.
 - **`delivery_stats()` and boolean `flush()` diagnostics (#41).** Exposes local delivery counters
   (`spans_sent`, `spans_dropped`, `in_flight`, `queued`, `last_export_error`, `last_export_error_at`,
   `last_export_success_at`) and returns whether `flush(timeout)` drained cleanly.
