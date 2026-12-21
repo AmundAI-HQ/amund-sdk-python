@@ -11,10 +11,24 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
-## [0.12.2] — 2026-12-19
+### Changed
+
+- **URL paths are no longer recorded by default.** Web request steps kept the path of the address,
+  such as `/users/42`. Paths can hold IDs, email addresses and secrets: Slack webhook and Telegram
+  bot URLs carry their token in the path, and redaction doesn't catch those. Steps now show the
+  method, host and status only. To keep recording paths, set `AMUND_CAPTURE_HTTP_PATHS=1`.
+  `AMUND_CAPTURE_HTTP_URLS=1` still records the full address, without the query string.
+
+- **`AMUND_SDK_DISABLE_TELEMETRY=1` also stops the list of imported libraries.** `init()` sends the
+  names and versions of the AI and database libraries your app imports. Until now only
+  `AMUND_DISABLED=1` stopped that, and it turns off the whole SDK.
 
 ### Fixed
 
+- **A badly pasted API key no longer crashes your app.** `init()` raised `ValueError` when the key
+  had a space or line break inside it. It now logs one warning, without the key, and the SDK stays
+  off. The same goes for a key read from `AMUND_API_KEY`. Spaces and line breaks around a key passed
+  to `init()` are ignored, as they already were for `AMUND_API_KEY`.
 - **LangChain calls are captured again in apps that never build a graph.** When a library loaded only
   part of LangGraph (`langchain-mcp-adapters` imports `langgraph.types`), the LangChain/LangGraph
   adapter never installed and no model call was traced, with no warning. Affects 0.9.1 to 0.12.1.

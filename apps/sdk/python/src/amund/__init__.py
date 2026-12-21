@@ -122,6 +122,7 @@ __all__ = [
     "PromptRateLimitError",
     "flush",
     "shutdown",
+    "delivery_stats",
     "quota_state",
     # v2 tracing API
     "trace_agent",
@@ -153,6 +154,7 @@ _init_lock = threading.Lock()
 
 # One-time-per-process flags
 _no_api_key_warning_emitted = False
+_malformed_key_warning_emitted = False
 _last_logged_endpoint: str | None = None
 
 
@@ -170,6 +172,24 @@ def _warn_no_api_key(*, explicit: bool) -> None:
     else:
         msg = "amund: no API key (set AMUND_API_KEY); tracing is off"
     logger.warning(msg)
+
+
+def _is_malformed_key(api_key: str) -> bool:
+    """True when ``api_key`` cannot be sent in an HTTP header.
+
+    Logs one warning per process; never raises and never logs the key itself
+    (amund-agile#446).
+    """
+    global _malformed_key_warning_emitted
+    if not any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in api_key):
+        return False
+    if not _malformed_key_warning_emitted:
+        _malformed_key_warning_emitted = True
+        logger.warning(
+            "amund: API key looks malformed: it contains a space or line break "
+            "(copy it again into AMUND_API_KEY); tracing is off"
+        )
+    return True
 
 
 def _log_destination_url(client: _Client) -> None:
@@ -259,6 +279,8 @@ def _ensure_initialized() -> bool:
         if not api_key:
             _warn_no_api_key(explicit=False)
             return False
+        if _is_malformed_key(api_key):
+            return False
         # MHQ-1054: same registration as init(), and this is the path that
         # matters most — the zero-code-change story means most installs never
         # call init() at all, so hooking only there would have left the common
@@ -314,9 +336,10 @@ def init(
     Args:
         api_key: Your Amund API key (starts with "mhq_"). Optional —
             if omitted, the SDK reads ``AMUND_API_KEY`` from the environment.
-            If that does not give a non-empty key, init() logs one warning on
-            the ``amund`` logger
-            and the SDK stays a no-op (it never raises).
+            Spaces and line breaks around the key are ignored. If that does not
+            give a usable key (it is missing, or has a space or line break
+            inside it), init() logs one warning on the ``amund`` logger and the
+            SDK stays a no-op (it never raises).
         endpoint: Optional ingestion URL override. None = env or default.
         flush_interval: Seconds between batch flushes (default: 2.0)
         redaction_enabled: When True (default), the SDK redacts PII from span
@@ -369,17 +392,16 @@ def init(
 
     set_propagate_default(propagate_trace_context)
     # Resolve api_key: explicit arg wins, then env var. A missing, empty or
-    # non-string key never raises (MHQ-1922): a deploy without the variable must
-    # not crash at startup. It logs one warning and the SDK stays a no-op, the
-    # same as AMUND_DISABLED=1 (and the TypeScript SDK).
+    # non-string key never raises (MHQ-1922), nor does a malformed one: a deploy
+    # with a missing or badly pasted variable must not crash at startup. It logs
+    # one warning and the SDK stays a no-op, the same as AMUND_DISABLED=1.
     resolved_key = api_key if api_key is not None else env.get_api_key()
     if not isinstance(resolved_key, str) or not resolved_key.strip():
         _warn_no_api_key(explicit=api_key is not None)
         return
-    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in resolved_key):
-        raise ValueError(
-            "amund: AMUND_API_KEY must not contain whitespace or control characters"
-        )
+    resolved_key = resolved_key.strip()
+    if _is_malformed_key(resolved_key):
+        return
 
     # Validate redaction config BEFORE the absorb_errors-wrapped body runs.
     # Misconfiguration is a programming error at app startup, not a runtime
@@ -464,7 +486,12 @@ def _flush_dependencies_async(client: _Client) -> None:
 
     Runs in a daemon thread so it never blocks init(). Errors are swallowed —
     dependency tracking is best-effort and must never break the host app.
+
+    Off with ``AMUND_SDK_DISABLE_TELEMETRY=1``, like the SDK's self-diagnostics:
+    both are the SDK reporting about itself and its host, not the app's runs.
     """
+    if env.is_telemetry_disabled():
+        return
     try:
         from amund.instrumentation.imports import scan_imported_libraries
 
@@ -504,6 +531,9 @@ def _flush_dependencies_async(client: _Client) -> None:
         from amund.instrumentation.imports import install_import_watcher
 
         def _on_late_import(library: str, version: str) -> None:
+            if env.is_telemetry_disabled():
+                return
+
             def _post_one() -> None:
                 try:
                     from urllib.parse import urlsplit, urlunsplit
@@ -681,6 +711,8 @@ def record_outcome_by_key(
     )
     if not resolved_key:
         _warn_no_api_key(explicit=api_key is not None)
+        return None
+    if _is_malformed_key(resolved_key):
         return None
 
     resolved_endpoint = (
@@ -890,10 +922,55 @@ def _link_fetched(
 
 
 @absorb_errors(fingerprint="amund.flush")
-def flush() -> None:
-    """Block until all queued events are sent. Silently no-ops if uninitialized."""
-    if _client is not None:
-        _client.flush()
+def _flush_inner(timeout_seconds: float = 30.0) -> bool:
+    if _client is None:
+        return True
+    return _client.flush(timeout_seconds=timeout_seconds)
+
+
+def flush(timeout_seconds: float = 30.0) -> bool:
+    """Block until queued events and in-flight batches finish exporting.
+
+    Returns True when uninitialized or when all queued batches were delivered
+    within ``timeout_seconds``; returns False if any batch dropped or timed out
+    (amund-agile#615).
+    """
+    return bool(_flush_inner(timeout_seconds=timeout_seconds))
+
+
+@absorb_errors(fingerprint="amund.delivery_stats")
+def _delivery_stats_inner() -> dict[str, Any]:
+    if _client is None:
+        return {
+            "spans_sent": 0,
+            "spans_dropped": 0,
+            "in_flight": 0,
+            "queued": 0,
+            "last_export_error": None,
+            "last_export_error_at": None,
+            "last_export_success_at": None,
+        }
+    return _client.delivery_stats()
+
+
+def delivery_stats() -> dict[str, Any]:
+    """Snapshot of local SDK delivery counters and last export error (amund-agile#615).
+
+    Returns zeroed counters when uninitialized so callers can read fields without
+    None checks.
+    """
+    stats = _delivery_stats_inner()
+    if stats is None:
+        return {
+            "spans_sent": 0,
+            "spans_dropped": 0,
+            "in_flight": 0,
+            "queued": 0,
+            "last_export_error": None,
+            "last_export_error_at": None,
+            "last_export_success_at": None,
+        }
+    return stats
 
 
 @absorb_errors(fingerprint="amund.shutdown")
@@ -959,8 +1036,9 @@ def _reset_for_testing() -> None:
     unsupported.
     """
     global _client, _no_api_key_warning_emitted, _last_logged_endpoint
-    global _prompt_link_logged
+    global _prompt_link_logged, _malformed_key_warning_emitted
     _prompt_link_logged = False
+    _malformed_key_warning_emitted = False
     from amund.propagation import set_propagate_default  # noqa: PLC0415
 
     set_propagate_default(None)

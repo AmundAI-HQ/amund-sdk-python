@@ -16,7 +16,9 @@ Env vars (all optional unless noted):
 - AMUND_DISABLED              — "1"/"true" makes all SDK calls no-op
 - AMUND_SDK_DEBUG             — "1"/"true" raises internal-error log level to ERROR
 - AMUND_SDK_DISABLE_TELEMETRY — "1"/"true" suppresses out-of-band SDK
-                                 self-diagnostics (errors + delivery counters).
+                                 self-diagnostics (errors + delivery counters)
+                                 and the list of imported AI and database
+                                 libraries that init() sends.
                                  Local logging is unaffected — see SDKDIAG-10.
 - AMUND_DISABLE_AUTO_DETECT   — "1"/"true" skips Python sys.modules adapter scan
 - AMUND_INTERNAL_SOURCE       — opt-in resource-level tag emitted as the
@@ -156,7 +158,8 @@ def is_debug() -> bool:
 
 
 def is_telemetry_disabled() -> bool:
-    """True when AMUND_SDK_DISABLE_TELEMETRY=1 — no out-of-band error reports."""
+    """True when AMUND_SDK_DISABLE_TELEMETRY=1 — no out-of-band error
+    reports and no list of imported libraries."""
     return _truthy(get("SDK_DISABLE_TELEMETRY"))
 
 

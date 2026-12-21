@@ -49,7 +49,7 @@ from collections import defaultdict, deque
 from typing import Any
 
 from amund._internal import env
-from amund._internal.redaction import _PATTERN_SOURCES
+from amund._internal.redaction import _PATTERN_SOURCES, _secret_assignment_sub
 from amund._version import __version__
 
 logger = logging.getLogger("amund._internal")
@@ -240,7 +240,7 @@ def _redacted_message(error: BaseException) -> str:
         if config is not None:
             redacted = config.redact_value(raw)
             raw = redacted if isinstance(redacted, str) else str(redacted)
-        raw = _SECRET_ASSIGNMENT_RE.sub(_SECRET_ASSIGNMENT_REPLACEMENT, raw)
+        raw = _SECRET_ASSIGNMENT_RE.sub(_secret_assignment_sub, raw)
         # Scrub Authorization / Bearer header values even when no `authorization:`
         # prefix is present (e.g. httpx `Illegal header value b'Bearer ...'`).
         raw = re.sub(

@@ -638,9 +638,10 @@ def _timeout_seconds(value: Any) -> float | None:
 
 def _record_http_request(http_span, method: Any, url: Any, timeout: Any = None) -> None:
     """Record what was asked for on the http span, before the call is made so a
-    failed call still carries it: method, URL path (no query string), the timeout
-    and, only when ``AMUND_CAPTURE_HTTP_URLS`` is set, the full URL without query
-    string or credentials. Never headers or bodies. Best-effort."""
+    failed call still carries it: method and timeout; the URL path (no query
+    string) only when ``AMUND_CAPTURE_HTTP_PATHS`` is on; and, only when
+    ``AMUND_CAPTURE_HTTP_URLS`` is on, the full URL without query string or
+    credentials. Never headers or bodies. Best-effort."""
     try:
         from urllib.parse import urlparse
 
@@ -649,12 +650,9 @@ def _record_http_request(http_span, method: Any, url: Any, timeout: Any = None) 
         if method:
             http_span.set_metadata("http.request.method", str(method).upper())
         parsed = urlparse(str(url or ""))
-        if parsed.path and _env.get("AMUND_CAPTURE_HTTP_PATHS").strip().lower() not in (
-            "0",
-            "false",
-            "no",
-            "off",
-        ):
+        # Off by default: paths can hold IDs, emails and secrets (Slack webhook and
+        # Telegram bot URLs carry the token in the path), and redaction misses those.
+        if parsed.path and _env_truthy("AMUND_CAPTURE_HTTP_PATHS"):
             http_span.set_metadata("url.path", parsed.path)
         if parsed.scheme and parsed.hostname and _env_truthy("AMUND_CAPTURE_HTTP_URLS"):
             host = (

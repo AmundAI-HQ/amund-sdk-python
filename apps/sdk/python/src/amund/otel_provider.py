@@ -729,15 +729,18 @@ class _OtelEngine:
             self.exporter = None
             self.recorder = None
 
-    def flush(self, timeout_seconds: float = 30.0) -> None:
+    def flush(self, timeout_seconds: float = 30.0) -> bool:
         """Block until in-flight exports finish (or the timeout elapses)."""
         provider = self.provider
-        if provider is not None:
-            try:
-                provider.force_flush(timeout_millis=int(timeout_seconds * 1000))
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("amund: TracerProvider.force_flush swallowed: %s", exc)
-                _report(exc, "amund.otel_provider.01")
+        if provider is None:
+            return True
+        try:
+            ok = provider.force_flush(timeout_millis=int(timeout_seconds * 1000))
+            return bool(ok) if ok is not None else True
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("amund: TracerProvider.force_flush swallowed: %s", exc)
+            _report(exc, "amund.otel_provider.01")
+            return False
 
     def resolve_sampled(self, trace_id_int: int) -> bool:
         """Run the root sampler directly for a trace id with no real parent.

@@ -297,7 +297,13 @@ class TestQuotaState:
             assert wait_for(lambda: route.call_count >= 3)  # first batch dropped
             transport.track({"traces": [{"trace": {"agent": "b"}, "spans": []}]})
             assert wait_for(lambda: route.call_count >= 6)  # second batch dropped
-            quota_logs = [r for r in caplog.records if "quota exceeded" in r.message]
+
+            def quota_records() -> list[logging.LogRecord]:
+                return [r for r in caplog.records if "quota exceeded" in r.getMessage()]
+
+            # Each drop is logged after its last response, so wait for the line too.
+            assert wait_for(lambda: len(quota_records()) >= 2)
+            quota_logs = quota_records()
             warning_logs = [r for r in quota_logs if r.levelno == logging.WARNING]
             debug_logs = [r for r in quota_logs if r.levelno == logging.DEBUG]
             assert len(warning_logs) == 1  # once per billing period
