@@ -46,6 +46,10 @@ _SECRET_ASSIGNMENT_KEYS = (
     r"access[-_]?token|refresh[-_]?token|id[-_]?token|session[-_]?token|"
     r"authorization|credentials?"
 )
+_SECRET_KEY_RE = re.compile(
+    r"(?:" + _SECRET_ASSIGNMENT_KEYS + r")$",
+    re.IGNORECASE,
+)
 
 _PATTERN_SOURCES: dict[str, str] = {
     "api_key_prefixed": (
@@ -379,11 +383,31 @@ class RedactionConfig:
         """Apply enabled patterns + extra patterns to a string."""
         return redact_string(value, self)
 
+    def _redact_secret_value(self, value: Any, _depth: int = 0) -> Any:
+        """Redact leaves inside a container whose parent dict key names a secret."""
+        if _depth > MAX_WALK_DEPTH:
+            return DEPTH_MARKER
+        if isinstance(value, dict):
+            return {
+                k: self._redact_secret_value(v, _depth=_depth + 1)
+                for k, v in value.items()
+            }
+        if isinstance(value, list):
+            return [self._redact_secret_value(v, _depth=_depth + 1) for v in value]
+        if isinstance(value, tuple):
+            return tuple(self._redact_secret_value(v, _depth=_depth + 1) for v in value)
+        if value is None or isinstance(value, bool):
+            return value
+        return _REPLACEMENTS["secret_assignment"]
+
     def redact_value(self, value: Any, _depth: int = 0) -> Any:
         """Redact an attribute value of arbitrary shape.
 
         - ``str`` → ``redact_string``
         - ``dict`` / ``list`` / ``tuple`` → walk (depth-bounded)
+        - dict entries whose key matches ``_SECRET_ASSIGNMENT_KEYS`` (when
+          ``secret_assignment`` is enabled) → recursively redact leaf values
+          as ``[REDACTED:secret]`` (including nested lists/dicts)
         - everything else (numbers, booleans, ``None``, custom objects) → pass
           through unchanged
         - any node nested deeper than ``MAX_WALK_DEPTH`` → ``DEPTH_MARKER``
@@ -396,9 +420,20 @@ class RedactionConfig:
         if isinstance(value, str):
             return self.redact_string(value)
         if isinstance(value, dict):
-            return {
-                k: self.redact_value(v, _depth=_depth + 1) for k, v in value.items()
-            }
+            redact_secret_keys = (  # pragma: allowlist secret
+                "secret_assignment" in self.enabled_patterns
+            )
+            out: dict[Any, Any] = {}
+            for k, v in value.items():
+                if (
+                    redact_secret_keys
+                    and isinstance(k, str)
+                    and _SECRET_KEY_RE.search(k)
+                ):
+                    out[k] = self._redact_secret_value(v, _depth=_depth + 1)
+                else:
+                    out[k] = self.redact_value(v, _depth=_depth + 1)
+            return out
         if isinstance(value, list):
             return [self.redact_value(v, _depth=_depth + 1) for v in value]
         if isinstance(value, tuple):

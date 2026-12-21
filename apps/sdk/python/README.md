@@ -439,6 +439,39 @@ namespace (for example `amund.span_type`, `amund.cost_usd`, `amund.agent`,
 attribute `amund.sdk.version`). The keys older SDK versions used, and the new
 key for each, are listed in the [CHANGELOG](CHANGELOG.md) (0.9.1 and 0.10.0).
 
+### MCP structured-content capture (opt-in, manual helper)
+
+MCP capture is **off by default** and currently requires an **explicit manual
+helper call** (there is no MCP auto-instrumentation yet). Enable it with either:
+
+- `AMUND_CAPTURE_MCP_STRUCTURED_CONTENT=true` in the environment, or
+- `amund.init(capture_mcp_structured_content=True)` (explicit `True`/`False`
+  overrides the environment variable).
+
+```python
+import amund
+
+attrs = amund.capture_mcp_tool_result(
+    mcp_result,
+    span_metadata=span_meta,  # optional: merges captured mcp.* keys in place
+)
+```
+
+Key guardrails:
+
+- **Audit-only / non-evidence:** Captured `mcp.*` fields (including
+  `mcp.task.status` and `mcp.structured_content`) are inert telemetry for audit
+  and debugging only — **never** evidence of success, business outcome, or task
+  completion.
+- **Truncation marker:** Serialized JSON payloads exceeding `max_bytes`
+  (default `16384` UTF-8 bytes) end with `...[truncated]` (not valid JSON) and
+  set `mcp.capture.truncated: true`.
+- **Task handle validation:** `mcp.task.status` and `mcp.task.status_at` (and
+  implicit task `arguments`) are only captured when `task_id` is a valid opaque
+  identifier (`<= 128` chars, URL schemes rejected).
+- **Edge redaction always on:** Captured `mcp.*` values pass through SDK edge
+  redaction even before `amund.init()` is called.
+
 ## Docs
 
 Full reference — every adapter, all `init()` options, configuration,
