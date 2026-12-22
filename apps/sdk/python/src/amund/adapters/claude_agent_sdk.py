@@ -200,7 +200,11 @@ _pending_prompt: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 
 def _safe_serialize(value: Any) -> Any:
     """Return value if JSON-serializable primitive, else str()."""
-    if isinstance(value, (dict, list, str, int, float, bool, type(None))):
+    if isinstance(value, (dict, list)):
+        from amund._internal.media import strip_inline_media
+
+        return strip_inline_media(value)
+    if isinstance(value, (str, int, float, bool, type(None))):
         return value
     try:
         return str(value)

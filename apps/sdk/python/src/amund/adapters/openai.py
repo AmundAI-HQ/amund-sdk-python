@@ -45,6 +45,7 @@ from amund._internal.active_framework import (
     set_active_framework,
 )
 from amund._internal.errors import absorb_errors
+from amund._internal.media import strip_inline_media
 from amund.adapters.base import BaseAdapter, merge_provider_reported_cost
 from amund.context.decomposer import decompose_openai_messages
 from amund.pricing import calculate_cost
@@ -311,11 +312,9 @@ def _safe_input_messages(kwargs: dict[str, Any] | None) -> dict[str, Any] | None
     separate ``system`` param — a system prompt is just a message with
     ``role="system"`` in the same array, so no special-casing is needed here
     unlike the Anthropic adapter). Each message's plain-string ``content`` is
-    truncated to ``_CONTENT_BYTE_CAP``; list-form content (multi-part /
-    image blocks) is passed through as-is — those are typically small
-    compared to a long text turn, and per-block truncation would require
-    reconstructing OpenAI's content-part shape exactly, not worth the
-    complexity for a display field. Returns None if there are no messages.
+    truncated to ``_CONTENT_BYTE_CAP``; list-form content has inline binary
+    media parts replaced with OTel GenAI blob stubs via ``strip_inline_media``.
+    Returns None if there are no messages.
     """
     if not kwargs:
         return None
@@ -331,6 +330,8 @@ def _safe_input_messages(kwargs: dict[str, Any] | None) -> dict[str, Any] | None
         content = msg.get("content")
         if isinstance(content, str):
             content, _ = _truncate(content)
+        elif content is not None:
+            content = strip_inline_media(content)
         safe: dict[str, Any] = {"role": role, "content": content}
         # MHQ-1410: an assistant turn that only called tools has content None;
         # without its tool_calls (and the tool turn's id) the input panel of
@@ -451,7 +452,12 @@ def _responses_messages(kwargs: dict[str, Any] | None) -> list[dict[str, Any]]:
             role = _field(item, "role")
             item_type = _field(item, "type")
             if role:
-                messages.append({"role": role, "content": _field(item, "content")})
+                content = _field(item, "content")
+                if isinstance(content, str):
+                    content, _ = _truncate(content)
+                elif content is not None:
+                    content = strip_inline_media(content)
+                messages.append({"role": role, "content": content})
             elif item_type == "function_call":
                 # MHQ-1410: the tool-loop's second call carries the model's
                 # function_call and its output as input items; they were

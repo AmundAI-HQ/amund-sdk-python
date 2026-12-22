@@ -1339,13 +1339,17 @@ def _summarize_messages(messages: Any) -> list[dict[str, Any]]:
     else:
         flat = [messages]
 
+    from amund._internal.media import strip_inline_media
+
     summarized: list[dict[str, Any]] = []
     for m in flat:
         role = getattr(m, "type", None) or getattr(m, "role", None) or "message"
         content = getattr(m, "content", None)
-        summarized.append(
-            {"role": str(role), "content": "" if content is None else str(content)}
-        )
+        if isinstance(content, (list, dict)):
+            safe_content: Any = strip_inline_media(content)
+        else:
+            safe_content = "" if content is None else str(content)
+        summarized.append({"role": str(role), "content": safe_content})
     return summarized
 
 
