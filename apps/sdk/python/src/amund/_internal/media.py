@@ -202,7 +202,6 @@ def _try_stub_dict(part: dict[str, Any]) -> dict[str, Any] | None:
             return make_blob_stub(
                 mime, file_obj["file_data"], fallback_modality="document"
             )
-        return None
 
     # OpenAI Responses API: {"type": "input_image", "image_url": "data:..."}
     if part_type == "input_image":
@@ -241,7 +240,19 @@ def _try_stub_dict(part: dict[str, Any]) -> dict[str, Any] | None:
                 source["data"],
                 fallback_modality="image" if part_type == "image" else "document",
             )
-        return None
+
+    # LangChain standard (source_type="base64") and v1 ("base64" key) blocks
+    if part_type in ("image", "audio", "video", "file"):
+        fallback_mod = (
+            part_type if part_type in ("image", "audio", "video") else "document"
+        )
+        mime = part.get("mime_type") or part.get("mimeType") or part.get("mediaType")
+        if part.get("source_type") == "base64" and isinstance(
+            part.get("data"), (str, bytes, bytearray)
+        ):
+            return make_blob_stub(mime, part["data"], fallback_modality=fallback_mod)
+        if isinstance(part.get("base64"), (str, bytes, bytearray)):
+            return make_blob_stub(mime, part["base64"], fallback_modality=fallback_mod)
 
     # Gemini dict form: inline_data / inlineData
     inline = (

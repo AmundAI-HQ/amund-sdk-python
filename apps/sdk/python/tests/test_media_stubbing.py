@@ -279,6 +279,60 @@ def test_one_megabyte_image_stays_well_under_512kb() -> None:
     assert captured["messages"][0]["content"][1]["amund.bytes"] == 1_048_576
 
 
+def test_langchain_standard_and_v1_blocks_become_stubs() -> None:
+    img_b64 = _b64(320)
+    aud_b64 = _b64(480)
+    pdf_b64 = _b64(640)
+    parts = [
+        {
+            "type": "image",
+            "source_type": "base64",
+            "data": img_b64,
+            "mime_type": "image/png",
+        },
+        {
+            "type": "image",
+            "source_type": "url",
+            "url": "https://example.com/lc.png",
+        },
+        {
+            "type": "audio",
+            "base64": aud_b64,
+            "mime_type": "audio/wav",
+        },
+        {
+            "type": "file",
+            "source_type": "base64",
+            "data": pdf_b64,
+            "mime_type": "application/pdf",
+        },
+    ]
+    out, count = strip_inline_media_with_count(parts)
+    assert count == 3
+    assert out[0] == {
+        "type": "blob",
+        "modality": "image",
+        "mime_type": "image/png",
+        "amund.bytes": 320,
+        "amund.stripped": True,
+    }
+    assert out[1] == parts[1]
+    assert out[2] == {
+        "type": "blob",
+        "modality": "audio",
+        "mime_type": "audio/wav",
+        "amund.bytes": 480,
+        "amund.stripped": True,
+    }
+    assert out[3] == {
+        "type": "blob",
+        "modality": "document",
+        "mime_type": "application/pdf",
+        "amund.bytes": 640,
+        "amund.stripped": True,
+    }
+
+
 def test_stub_is_idempotent_and_plain_text_unchanged() -> None:
     stub = {
         "type": "blob",
