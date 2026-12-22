@@ -77,7 +77,7 @@ def validate_task_id(value: Any) -> str | None:
     """Validate an MCP ``task_id`` as an opaque identifier.
 
     Rejects non-strings, empty strings, values longer than ``MAX_MCP_TASK_ID_LEN``,
-    strings containing ``://``, URLs matching the 9-scheme denylist
+    strings containing ``://``, URLs matching the 10-scheme denylist
     (``http``, ``https``, ``ftp``, ``file``, ``data``, ``javascript``,
     ``gopher``, ``dict``, ``ws``, ``wss``), path separators, whitespace, and
     control characters. Returns the validated string or ``None`` if invalid.
@@ -220,8 +220,9 @@ def capture_mcp_tool_result(
     ``mcp.structured_content``) is inert telemetry for audit and debugging only —
     it is NEVER evidence of success, business outcome, or task completion.
 
-    Never raises and always returns a ``dict`` (``{}`` on error, including
-    circular references) so tool calls are never disrupted.
+    Never raises and always returns a ``dict`` (drops any field that fails
+    serialization, or returns ``{}`` on unexpected error) so tool calls are never
+    disrupted.
     """
     try:
         if not is_mcp_capture_enabled():
@@ -241,11 +242,14 @@ def capture_mcp_tool_result(
         # 1. MCP structuredContent
         structured = _extract_attr(result, "structuredContent", "structured_content")
         if structured is not None and _is_valid_structured_value(structured):
-            text, was_trunc = _serialize_redacted(
-                structured, redaction_config=config, max_bytes=effective_max
-            )
-            captured[MCP_STRUCTURED_CONTENT_ATTR] = text
-            truncated = truncated or was_trunc
+            try:
+                text, was_trunc = _serialize_redacted(
+                    structured, redaction_config=config, max_bytes=effective_max
+                )
+                captured[MCP_STRUCTURED_CONTENT_ATTR] = text
+                truncated = truncated or was_trunc
+            except Exception:  # noqa: BLE001
+                pass
 
         # 2. Task handle: task_id, status, status_at, arguments
         task_obj = _extract_attr(result, "task")
@@ -296,11 +300,14 @@ def capture_mcp_tool_result(
             and raw_args is not None
             and _is_valid_structured_value(raw_args)
         ):
-            text, was_trunc = _serialize_redacted(
-                raw_args, redaction_config=config, max_bytes=effective_max
-            )
-            captured[MCP_TASK_ARGUMENTS_ATTR] = text
-            truncated = truncated or was_trunc
+            try:
+                text, was_trunc = _serialize_redacted(
+                    raw_args, redaction_config=config, max_bytes=effective_max
+                )
+                captured[MCP_TASK_ARGUMENTS_ATTR] = text
+                truncated = truncated or was_trunc
+            except Exception:  # noqa: BLE001
+                pass
 
         # 3. W3C traceparent from MCP _meta
         meta = _extract_attr(result, "_meta", "meta")

@@ -176,6 +176,35 @@ def test_circular_reference_returns_empty_dict_not_none() -> None:
     assert isinstance(out_default, dict)
 
 
+def test_circular_structured_content_preserves_other_fields() -> None:
+    from amund._internal.redaction import DISABLED_CONFIG
+
+    set_capture_mcp_default(True)
+    cyc: dict[str, object] = {}
+    cyc["self"] = cyc
+
+    captured = capture_mcp_tool_result(
+        {
+            "structuredContent": cyc,
+            "task": {
+                "task_id": "task-iso-1",
+                "status": "completed",
+                "status_at": "2026-12-20T12:00:00Z",
+                "arguments": cyc,
+            },
+            "_meta": {"traceparent": VALID_TRACEPARENT},
+        },
+        redaction_config=DISABLED_CONFIG,
+    )
+    assert isinstance(captured, dict)
+    assert MCP_STRUCTURED_CONTENT_ATTR not in captured
+    assert MCP_TASK_ARGUMENTS_ATTR not in captured
+    assert captured[MCP_TASK_ID_ATTR] == "task-iso-1"
+    assert captured[MCP_TASK_STATUS_ATTR] == "completed"
+    assert captured[MCP_TASK_STATUS_AT_ATTR] == "2026-12-20T12:00:00Z"
+    assert captured[MCP_TRACEPARENT_ATTR] == VALID_TRACEPARENT
+
+
 def test_max_bytes_bool_true_falls_back_to_default() -> None:
     set_capture_mcp_default(True)
     payload = {"structuredContent": {"msg": "hello world"}}

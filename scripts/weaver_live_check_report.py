@@ -232,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         raw_text = args.input_json.read_text(encoding="utf-8")
         data = json.loads(raw_text)
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         print(
             f"error: failed to read Weaver JSON {args.input_json}: {exc}",
             file=sys.stderr,
