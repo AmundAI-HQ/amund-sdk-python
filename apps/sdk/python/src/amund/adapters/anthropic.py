@@ -61,6 +61,7 @@ from amund._internal.active_framework import (
 )
 from amund._internal.errors import absorb_errors
 from amund._internal.json_default import json_default
+from amund._internal.media import strip_inline_media
 from amund.adapters.base import BaseAdapter
 from amund.context.decomposer import compute_composition
 from amund.pricing import calculate_cost
@@ -688,11 +689,9 @@ def _safe_input_messages(kwargs: dict[str, Any] | None) -> dict[str, Any] | None
 
     Captures ``system`` (if present) and ``messages`` as sent. Each message's
     ``content`` is truncated to ``_CONTENT_BYTE_CAP`` if it's a plain string;
-    block-form content (tool_use/tool_result/image, etc.) is passed through
-    as-is — those are typically small compared to a long text turn, and
-    per-block truncation would require reconstructing Anthropic's content
-    block shape exactly, which isn't worth the complexity for a display
-    field. Returns None if there are no messages to show.
+    block-form content has inline binary media blocks replaced with OTel GenAI
+    blob stubs via ``strip_inline_media``. Returns None if there are no
+    messages to show.
     """
     if not kwargs:
         return None
@@ -708,6 +707,8 @@ def _safe_input_messages(kwargs: dict[str, Any] | None) -> dict[str, Any] | None
         content = msg.get("content")
         if isinstance(content, str):
             content, _ = _truncate(content)
+        elif content is not None:
+            content = strip_inline_media(content)
         safe_messages.append({"role": role, "content": content})
 
     result: dict[str, Any] = {"messages": safe_messages}

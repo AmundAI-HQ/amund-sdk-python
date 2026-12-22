@@ -52,6 +52,7 @@ from amund._internal.active_framework import (
     set_active_framework,
 )
 from amund._internal.errors import absorb_errors
+from amund._internal.media import make_blob_stub, strip_inline_media
 from amund.context.decomposer import decompose_openai_messages
 from amund.pricing import calculate_cost
 from amund.spans import SpanData, SpanType
@@ -183,17 +184,49 @@ def _content_items(contents: Any) -> list[Any]:
     return list(contents)
 
 
+def _inline_data_stub(part: Any) -> dict[str, Any] | None:
+    """Return a blob stub if ``part`` carries Gemini inline media."""
+    inline = _field(part, "inline_data")
+    if inline is None:
+        inline = _field(part, "inlineData")
+    if inline is None:
+        return None
+    mime = _field(inline, "mime_type") or _field(inline, "mimeType")
+    data = _field(inline, "data")
+    return make_blob_stub(mime, data, fallback_modality="document")
+
+
 def _to_message(item: Any) -> dict[str, Any] | None:
     """One ``contents`` element -> ``{"role", "content"}`` (OpenAI shape)."""
     parts = _field(item, "parts") if not isinstance(item, str) else None
     if parts is None:
         # A bare string or Part is a user turn.
+        stub = _inline_data_stub(item)
+        if stub is not None:
+            return {"role": "user", "content": [stub]}
         text = _part_text(item)
         return {"role": "user", "content": _truncate(text)} if text else None
     role = _field(item, "role") or "user"
-    texts = [t for t in (_part_text(p) for p in parts or []) if t]
-    if not texts:
+    has_blob = False
+    structured: list[dict[str, Any]] = []
+    texts: list[str] = []
+    for p in parts or []:
+        stub = _inline_data_stub(p)
+        if stub is not None:
+            has_blob = True
+            structured.append(stub)
+            continue
+        t = _part_text(p)
+        if t:
+            texts.append(t)
+            structured.append({"type": "text", "text": _truncate(t)})
+    if not structured:
         return None
+    if has_blob:
+        return {
+            "role": _ROLE_MAP.get(role, role),
+            "content": strip_inline_media(structured),
+        }
     return {"role": _ROLE_MAP.get(role, role), "content": _truncate("\n".join(texts))}
 
 

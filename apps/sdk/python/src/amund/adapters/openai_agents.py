@@ -597,7 +597,9 @@ def _build_av_run_hooks() -> Any:
                         except Exception:  # noqa: BLE001
                             messages.append({"raw": str(item)})
                     if messages:
-                        span.input_data = {"messages": messages}
+                        from amund._internal.media import strip_inline_media
+
+                        span.input_data = {"messages": strip_inline_media(messages)}
                 except Exception:  # noqa: BLE001
                     pass
                 # Track this LLM span by the agent's id so we can pair with
