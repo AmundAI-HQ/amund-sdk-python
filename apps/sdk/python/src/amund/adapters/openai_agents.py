@@ -158,12 +158,19 @@ def _resolve_thread_id(kwargs: dict[str, Any]) -> str | None:
     return None
 
 
+def _cut(text: str, max_bytes: int) -> dict[str, Any]:
+    """A shortened payload, flagged as such."""
+    return {"_truncated": True, "text": text[:max_bytes] + "...[truncated]"}
+
+
 def _safe_json(value: Any, *, max_bytes: int = 4096) -> dict[str, Any] | None:
     """Return a JSON-serialisable dict, truncated for safety.
 
     The server schema requires input_data / output_data to be dicts.
     Dicts pass through directly; strings are wrapped as {"text": ...};
     lists and other JSON-able values are wrapped as {"value": ...}.
+    A shortened value is {"_truncated": True, "text": ...}, the same flag the
+    LangChain adapter sets, so a cut payload never reads as a complete one.
     """
     if value is None:
         return None
@@ -172,20 +179,19 @@ def _safe_json(value: Any, *, max_bytes: int = 4096) -> dict[str, Any] | None:
             # Truncate large string leaves but keep the dict shape.
             text = json.dumps(value, default=json_default)
             if len(text) > max_bytes:
-                return {"text": text[:max_bytes] + "...[truncated]"}
+                return _cut(text, max_bytes)
             return value
         if isinstance(value, str):
-            if len(value) > max_bytes:
-                value = value[:max_bytes] + "...[truncated]"
-            return {"text": value}
+            return _cut(value, max_bytes) if len(value) > max_bytes else {"text": value}
         # Lists, numbers, booleans — serialise then wrap.
         text = json.dumps(value, default=json_default)
         if len(text) > max_bytes:
-            text = text[:max_bytes] + "...[truncated]"
+            return _cut(text, max_bytes)
         return {"value": json.loads(text)}
     except Exception:  # noqa: BLE001
         try:
-            return {"text": str(value)[:max_bytes]}
+            text = str(value)
+            return _cut(text, max_bytes) if len(text) > max_bytes else {"text": text}
         except Exception:  # noqa: BLE001
             return None
 
