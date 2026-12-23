@@ -11,6 +11,17 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.13.1] — 2026-12-23
+
+### Fixed
+
+- Media bytes in model outputs are now replaced with blob stubs, like media in inputs
+  (amund-agile#645): Chat Completions assistant `audio.data`, Responses
+  `image_generation_call.result` and `output_audio` parts, and Images API `b64_json`.
+  The transcript, id, revised prompt and other fields are kept, and are scanned for
+  further media. A field counts as media bytes if it is a data URI or decodes as base64
+  (whitespace, the URL-safe alphabet and missing padding are accepted).
+
 ## [0.13.0] — 2026-12-23
 
 ### Added
