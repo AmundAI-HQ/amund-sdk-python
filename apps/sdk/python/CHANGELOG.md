@@ -11,7 +11,28 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.13.0] — 2026-12-23
+
+### Added
+
+- **Inline images, audio and files are replaced by a small placeholder before sending.** Base64 parts in
+  OpenAI (Chat Completions and Responses), Anthropic, Gemini and LangChain inputs become
+  `{"type": "blob", "modality", "mime_type", "amund.bytes", "amund.stripped": true}`. No content and no
+  hash leave your app. Before, one large screenshot could push a batch over the size limit and every
+  trace in it was lost. Gemini `inline_data` used to be dropped; it now shows as a placeholder.
+- **`delivery_stats()`** returns what the SDK has sent, dropped, queued and in flight, and the last
+  export error. **`flush()` now returns `True`** when everything was sent before the timeout, `False`
+  otherwise. It still never raises.
+- **`release=`** on `init()`, `run()` and `TracedRun`: an alias of `agent_version`. Passing both with
+  different values raises `ValueError` before anything is sent.
+- **MCP tool results, behind a flag.** With `AMUND_CAPTURE_MCP_STRUCTURED_CONTENT=true` (or
+  `init(capture_mcp_structured_content=True)`), MCP `structuredContent`, task handles and the
+  `traceparent` in `_meta` are captured and redacted. Off by default.
+
 ### Changed
+
+- **LangGraph message lists are sent as lists.** Before, list content was sent as one Python `repr`
+  string. Code that reads `input_data` from the API sees the structured list now.
 
 - **URL paths are no longer recorded by default.** Web request steps kept the path of the address,
   such as `/users/42`. Paths can hold IDs, email addresses and secrets: Slack webhook and Telegram
@@ -33,6 +54,8 @@ because they are released in lockstep. Expect the numbers to diverge.
   part of LangGraph (`langchain-mcp-adapters` imports `langgraph.types`), the LangChain/LangGraph
   adapter never installed and no model call was traced, with no warning. Affects 0.9.1 to 0.12.1.
 - **Times such as `14:05:09` are no longer redacted as IPv6 addresses.**
+- **Redaction keeps JSON valid.** Redacting a secret inside a JSON string no longer breaks the JSON
+  around it, and secrets in escaped JSON are now redacted.
 
 ## [0.12.1] — 2026-12-19
 
