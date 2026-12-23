@@ -19,6 +19,8 @@ and padding without decoding the payload.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import mimetypes
 from typing import Any
 
@@ -139,8 +141,86 @@ def _audio_mime(fmt: Any) -> str:
     return "audio/octet-stream"
 
 
+def _is_http_url(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    lower = value.strip().lower()
+    return lower.startswith(("http://", "https://"))
+
+
+def _is_inline_payload(value: Any) -> bool:
+    """Raw bytes, or a string that decodes as base64 (never a transcript)."""
+    if isinstance(value, (bytes, bytearray)):
+        return True
+    if not isinstance(value, str) or len(value) < 16 or _is_http_url(value):
+        return False
+    try:
+        base64.b64decode(value.replace("\n", "").replace("\r", ""), validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    return True
+
+
+def _image_mime(fmt: Any) -> str:
+    if isinstance(fmt, str) and fmt.strip():
+        key = fmt.strip().lower()
+        return key if "/" in key else f"image/{'jpeg' if key == 'jpg' else key}"
+    return "image/png"
+
+
+def _try_stub_output(part: dict[str, Any]) -> dict[str, Any] | None:
+    """Model outputs that carry media bytes beside useful fields (transcript, id).
+
+    The bytes field is replaced by a stub; everything else in the item is kept.
+    """
+    part_type = part.get("type")
+
+    # OpenAI Chat Completions assistant audio: {id, data, transcript, expires_at}
+    if _is_inline_payload(part.get("data")) and (
+        "transcript" in part or "expires_at" in part
+    ):
+        return {
+            **part,
+            "data": make_blob_stub(
+                "audio/octet-stream", part["data"], fallback_modality="audio"
+            ),
+        }
+
+    # OpenAI Responses image generation: {"type": "image_generation_call", "result"}
+    if part_type == "image_generation_call" and _is_inline_payload(part.get("result")):
+        mime = _image_mime(part.get("output_format"))
+        return {
+            **part,
+            "result": make_blob_stub(mime, part["result"], fallback_modality="image"),
+        }
+
+    # OpenAI Responses / Realtime audio output parts: {"type": "output_audio", "data"}
+    if part_type in ("output_audio", "audio") and _is_inline_payload(part.get("data")):
+        mime = _audio_mime(part.get("format"))
+        return {
+            **part,
+            "data": make_blob_stub(mime, part["data"], fallback_modality="audio"),
+        }
+
+    # OpenAI Images API: {"data": [{"b64_json": "<b64>", "revised_prompt": ...}]}
+    if _is_inline_payload(part.get("b64_json")):
+        mime = _image_mime(part.get("output_format"))
+        return {
+            **part,
+            "b64_json": make_blob_stub(
+                mime, part["b64_json"], fallback_modality="image"
+            ),
+        }
+
+    return None
+
+
 def _try_stub_dict(part: dict[str, Any]) -> dict[str, Any] | None:
     """Return a blob stub if ``part`` is an inline binary media part, else ``None``."""
+    output = _try_stub_output(part)
+    if output is not None:
+        return output
+
     part_type = part.get("type")
 
     # Already a stripped blob stub — leave untouched (idempotent).
