@@ -75,3 +75,23 @@ def test_idempotent():
     once, _ = strip_inline_media_with_count({"audio": {"data": B64, "transcript": "t"}})
     again, n = strip_inline_media_with_count(once)
     assert n == 0 and again == once
+
+
+def test_sibling_media_in_a_stubbed_item_is_also_stripped():
+    item = {
+        "type": "image_generation_call",
+        "result": B64,
+        "extra": {"type": "input_audio", "input_audio": {"data": B64, "format": "wav"}},
+        "b64_json": B64,
+    }
+    got, n = strip_inline_media_with_count(item)
+    assert n == 3
+    assert B64 not in str(got)
+
+
+def test_loose_base64_still_counts_as_bytes():
+    raw = base64.urlsafe_b64encode(os.urandom(3000)).decode().rstrip("=")
+    wrapped = "\n ".join(raw[i : i + 76] for i in range(0, len(raw), 76))
+    for data in (raw, wrapped, "data:audio/wav;base64," + B64):
+        got, n = strip_inline_media_with_count({"data": data, "transcript": "t"})
+        assert n == 1 and got["data"]["amund.stripped"] is True
