@@ -62,6 +62,7 @@ from amund._internal.active_framework import (
 from amund._internal.errors import absorb_errors
 from amund._internal.json_default import json_default
 from amund._internal.media import strip_inline_media
+from amund._internal.redaction import redact_for_cut
 from amund.adapters.base import BaseAdapter
 from amund.context.decomposer import compute_composition
 from amund.pricing import calculate_cost
@@ -273,6 +274,7 @@ def _truncate(text: str) -> tuple[str, bool]:
     if len(encoded) <= _CONTENT_BYTE_CAP:
         return text, False
     # Decode back, ignoring a possibly-split trailing multibyte sequence.
+    encoded = redact_for_cut(text, _CONTENT_BYTE_CAP).encode("utf-8", errors="replace")
     truncated = encoded[:_CONTENT_BYTE_CAP].decode("utf-8", errors="ignore")
     return truncated, True
 

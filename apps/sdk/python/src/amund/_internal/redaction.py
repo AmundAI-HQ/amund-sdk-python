@@ -50,6 +50,10 @@ _SECRET_KEY_RE = re.compile(
     r"(?:" + _SECRET_ASSIGNMENT_KEYS + r")$",
     re.IGNORECASE,
 )
+#: A secret-named JSON key whose value is an object or list.
+SECRET_CONTAINER_RE = re.compile(
+    r"(?:" + _SECRET_ASSIGNMENT_KEYS + r")\"\s*:\s*[\[{]", re.IGNORECASE
+)
 
 _PATTERN_SOURCES: dict[str, str] = {
     "api_key_prefixed": (
@@ -69,6 +73,21 @@ _PATTERN_SOURCES: dict[str, str] = {
         r"ghu_[A-Za-z0-9]{36}|ghs_[A-Za-z0-9]{36}|ghr_[A-Za-z0-9]{36}|"
         r"xox[bopsa]-[0-9A-Za-z\-]{10,}|"
         r"(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASCA)[0-9A-Z]{16})\b"
+        # Google, GitLab, npm, Hugging Face. A lookahead, not ``\b``: these may
+        # end in "-".
+        r"|\b(?:AIza[0-9A-Za-z_-]{35}|glpat-[0-9A-Za-z_-]{20,}|"
+        r"npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,})(?![0-9A-Za-z_-])"
+        r"|https://hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]{20,}"
+        # Signed URLs (AWS, Google Cloud, Azure).
+        r"|\b(?:X-Amz-Signature|X-Amz-Security-Token|X-Goog-Signature)=[^&\s\"'<>\\]+"
+        r"|[?&]sig=[A-Za-z0-9%/+=_-]{20,}"
+        # A bare bearer token; a JWT keeps its own tag below.
+        r"|\b[Bb]earer\s+(?!eyJ)(?=[A-Za-z0-9._~+/-]*\d)[A-Za-z0-9._~+/-]{20,}=*"
+        r"|-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----(?:[^-]|-(?!----)){0,8000}"
+        r"(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?"
+        # user:password@ in a URL.
+        r"|\b[A-Za-z][A-Za-z0-9+.-]{1,20}://[^\s:/@\"'\\]{0,128}:"
+        r"[^\s@/\"'\\]{1,256}@"
     ),
     "jwt": r"\beyJ[A-Za-z0-9_=-]{16,}\.eyJ[A-Za-z0-9_=-]{16,}\.[A-Za-z0-9_=-]{16,}\b",
     # 13-19 digit groups, optional spaces / dashes; Luhn is enforced by
@@ -573,3 +592,33 @@ __all__ = [
     "RedactionConfig",
     "redact_string",
 ]
+
+
+# ---------------------------------------------------------------------------
+# Redact before shortening
+# ---------------------------------------------------------------------------
+
+#: Longest secret that is still recognised when it starts just before a cut.
+_CUT_SLACK = 4096
+
+
+def redact_for_cut(text: str, limit: int) -> str:
+    """Redact text that is about to be shortened to ``limit``.
+
+    The exporter redacts what is sent, but by then a secret split by the cut no
+    longer matches its pattern. Call this only when shortening, right before the
+    slice: it looks at the kept part plus ``_CUT_SLACK`` characters, so a huge
+    payload costs no more than a small one.
+    """
+    from amund import tracing  # noqa: PLC0415 - tracing imports this module
+
+    config = tracing._redaction_config  # noqa: SLF001
+    if not (config.enabled or config.extra_patterns):
+        return text
+    window = text[: limit + _CUT_SLACK]
+    out = config.redact_string(window)
+    if len(window) == len(text):
+        return out
+    # The window's own tail may hold half a secret. Redaction can shift it left,
+    # so drop it rather than rely on the caller's limit.
+    return out[: max(len(out) - _CUT_SLACK, 0)]

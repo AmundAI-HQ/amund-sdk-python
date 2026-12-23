@@ -57,6 +57,7 @@ from amund._internal.active_framework import (
     set_active_framework,
 )
 from amund._internal.errors import absorb_errors
+from amund._internal.redaction import redact_for_cut
 from amund.pricing import calculate_cost
 from amund.spans import SpanData, SpanType
 from amund.tracing import (
@@ -142,7 +143,7 @@ def _tool_error_text(error: Any) -> str | None:
         error = "\n".join(parts)
     text = error if isinstance(error, str) else str(error)
     text = text.strip()
-    return text[:_MAX_TOOL_ERROR_LEN] or None
+    return redact_for_cut(text, _MAX_TOOL_ERROR_LEN)[:_MAX_TOOL_ERROR_LEN] or None
 
 
 def _tool_error_type(tool_name: str) -> str:

@@ -60,7 +60,7 @@ from amund._internal.attribution import (
 )
 from amund._internal.errors import absorb_errors
 from amund._internal.harness import clean_harness_layer, merge_harness
-from amund._internal.redaction import DISABLED_CONFIG, RedactionConfig
+from amund._internal.redaction import DISABLED_CONFIG, RedactionConfig, redact_for_cut
 from amund.spans import SpanData, SpanType
 
 logger = logging.getLogger("amund")
@@ -595,7 +595,10 @@ def provider_error_metadata(exc: BaseException) -> dict[str, Any]:
         if not isinstance(message, str) or not message:
             message = str(exc) if facts else None
         if message:
-            facts["provider_error"] = message[:_PROVIDER_ERROR_MAX_CHARS]
+            limit = _PROVIDER_ERROR_MAX_CHARS
+            if len(message) > limit:
+                message = redact_for_cut(message, limit)
+            facts["provider_error"] = message[:limit]
         provider_status = getattr(exc, "status", None)
         if isinstance(provider_status, str) and provider_status:
             facts["provider_error_status"] = provider_status[:64]

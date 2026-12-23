@@ -53,6 +53,7 @@ from amund._internal.active_framework import (
 )
 from amund._internal.errors import absorb_errors
 from amund._internal.media import make_blob_stub, strip_inline_media
+from amund._internal.redaction import redact_for_cut
 from amund.context.decomposer import decompose_openai_messages
 from amund.pricing import calculate_cost
 from amund.spans import SpanData, SpanType
@@ -103,6 +104,7 @@ def _truncate(text: str) -> str:
     encoded = text.encode("utf-8", errors="replace")
     if len(encoded) <= _CONTENT_BYTE_CAP:
         return text
+    encoded = redact_for_cut(text, _CONTENT_BYTE_CAP).encode("utf-8", errors="replace")
     return encoded[:_CONTENT_BYTE_CAP].decode("utf-8", errors="ignore")
 
 

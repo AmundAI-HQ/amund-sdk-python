@@ -152,6 +152,21 @@
       "id": "neg-lowercase-akia",
       "input": "akiazx9qw8er7ty6ui5o",
       "expected_output": "akiazx9qw8er7ty6ui5o"
+    },
+    {
+      "id": "prose-bearer",
+      "input": "the bearer of this letter is a responsibility",
+      "expected_output": "the bearer of this letter is a responsibility"
+    },
+    {
+      "id": "telemetry-tokens",
+      "input": "input_tokens=100 \"token\": \"hello\" max_tokens: 4096",
+      "expected_output": "input_tokens=100 \"token\": \"hello\" max_tokens: 4096"
+    },
+    {
+      "id": "plain-url",
+      "input": "https://example.com:8080/a?signature_count=3&sig=ok",
+      "expected_output": "https://example.com:8080/a?signature_count=3&sig=ok"
     }
   ]
 }

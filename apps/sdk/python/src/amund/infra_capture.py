@@ -37,6 +37,7 @@ from typing import Any
 
 from amund._internal import env as _env
 from amund._internal.env import PROD_API_HOSTS
+from amund._internal.redaction import redact_for_cut
 from amund.spans import SpanData, SpanType
 from amund.tracing import get_active_trace, span
 
@@ -198,6 +199,7 @@ def _safe_statement(statement: Any) -> str | None:
     if not text:
         return None
     if len(text) > _MAX_STATEMENT_LEN:
+        text = redact_for_cut(text, _MAX_STATEMENT_LEN)
         return text[:_MAX_STATEMENT_LEN] + " …[truncated]"
     return text
 

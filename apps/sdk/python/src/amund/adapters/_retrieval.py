@@ -15,6 +15,8 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
+from amund._internal.redaction import redact_for_cut
+
 #: Max chunks reported per retriever span.
 MAX_DOCUMENTS = 10
 #: Max UTF-8 bytes of chunk content reported per chunk.
@@ -25,6 +27,9 @@ def _truncate(content: str) -> tuple[str, bool]:
     encoded = content.encode("utf-8")
     if len(encoded) <= MAX_CONTENT_BYTES:
         return content, False
+    encoded = redact_for_cut(content, MAX_CONTENT_BYTES).encode(
+        "utf-8", errors="replace"
+    )
     return encoded[:MAX_CONTENT_BYTES].decode("utf-8", errors="ignore"), True
 
 

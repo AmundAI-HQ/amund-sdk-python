@@ -57,11 +57,13 @@ decision from ``ParentBased``.
 from __future__ import annotations
 
 import atexit
+import contextlib
 import hashlib
 import json
 import logging
 import threading
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -90,7 +92,12 @@ from opentelemetry.trace import (
 
 from amund._internal.agent_name import env_service_name
 from amund._internal.json_default import json_default
-from amund._internal.redaction import DISABLED_CONFIG, RedactionConfig
+from amund._internal.redaction import (
+    DISABLED_CONFIG,
+    SECRET_CONTAINER_RE,
+    RedactionConfig,
+    redact_for_cut,
+)
 from amund._internal.span_ids import otel_span_id_for
 from amund._version import __version__
 
@@ -121,6 +128,7 @@ def cap_bytes(value: str, max_bytes: int) -> str:
     encoded = value.encode("utf-8")
     if len(encoded) <= max_bytes:
         return value
+    encoded = redact_for_cut(value, max_bytes).encode("utf-8")
     marker_bytes = TRUNCATION_MARKER.encode("utf-8")
     budget = max(max_bytes - len(marker_bytes), 0)
     truncated = encoded[:budget]
@@ -193,6 +201,19 @@ def _iso_to_ns(value: str | None) -> int | None:
 def _redact_attr_value(value: Any, config: RedactionConfig) -> Any:
     """Redact an OTel attribute value (scalar or homogeneous sequence)."""
     if isinstance(value, str):
+        if value[:1] in ("{", "[") and SECRET_CONTAINER_RE.search(value):
+            # A JSON payload: walk it, so everything under a key such as
+            # "credentials" goes. Matching that key in the text would replace
+            # only the opening brace and leave the contents behind.
+            with contextlib.suppress(ValueError, TypeError, RecursionError):
+                parsed = json.loads(value)
+                walked = config.redact_value(parsed)
+                if walked != parsed:
+                    value = json.dumps(walked, ensure_ascii=value.isascii())
+                config = replace(
+                    config,
+                    enabled_patterns=config.enabled_patterns - {"secret_assignment"},
+                )
         return config.redact_string(value)
     if isinstance(value, (list, tuple)):
         return type(value)(
