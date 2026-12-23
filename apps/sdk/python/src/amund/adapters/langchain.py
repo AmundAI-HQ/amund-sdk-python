@@ -62,6 +62,7 @@ from amund._internal.agent_name import (  # noqa: E402
     identity_legacy,
     resolve_agent_identity,
 )
+from amund._internal.media import strip_inline_media  # noqa: E402
 from amund.adapters._retrieval import build_documents  # noqa: E402
 from amund.spans import SpanType  # noqa: E402
 from amund.tracing import (  # noqa: E402
@@ -107,6 +108,38 @@ _NO_PROMOTE_NODES = frozenset(
     {"__start__", "__end__", "chain", "tools", "agent", "model", "route"}
     | _GENERIC_ROOT_NAMES
 )
+
+
+def _tool_payload(value: Any) -> Any:
+    """Snapshot a tool's arguments or result as JSON data, with inline media stubbed.
+
+    Values JSON cannot hold become ``str(value)``. Objects are never dumped field by
+    field: that could send attributes (such as credentials) their text form hides.
+    """
+    if value is None or isinstance(value, str):
+        return value
+    if not isinstance(value, (bool, int, float, dict, list, tuple)):
+        return str(value)
+    try:
+        return strip_inline_media(
+            json.loads(json.dumps(value, default=str, allow_nan=False))
+        )
+    except (TypeError, ValueError, RecursionError):
+        return str(value)
+
+
+def _tool_result(output: Any) -> dict[str, Any]:
+    """Span ``output_data`` for a tool result.
+
+    LangChain wraps results in a ``ToolMessage``; its ``content`` is what the model
+    sees. A message with ``status="error"`` keeps that status.
+    """
+    if getattr(output, "type", None) != "tool" or not hasattr(output, "content"):
+        return {"output": _tool_payload(output)}
+    result = {"output": _tool_payload(output.content)}
+    if getattr(output, "status", None) == "error":
+        result["status"] = "error"
+    return result
 
 
 def _native_root_name(serialized: Any, kwargs: dict[str, Any]) -> str | None:
@@ -986,8 +1019,15 @@ class AmundCallbackHandler(_LCBaseCallbackHandler):
                 tool_name = id_path[-1]
             if not tool_name:
                 tool_name = "tool"
+            # ``inputs`` holds the arguments as a dict; ``input_str`` is only their
+            # ``str()``, which is Python text and not JSON. (langchain-core 1.0.0 also
+            # leaves injected arguments such as graph state in both.)
+            inputs = kwargs.get("inputs")
+            tool_input = (
+                _tool_payload(inputs) if isinstance(inputs, dict) else input_str
+            )
             self._open_span_tool_input(
-                run_id, str(tool_name), input_str, parent_run_id=parent_run_id
+                run_id, str(tool_name), tool_input, parent_run_id=parent_run_id
             )
         except Exception as exc:  # noqa: BLE001
             logger.debug(
@@ -999,26 +1039,26 @@ class AmundCallbackHandler(_LCBaseCallbackHandler):
         self,
         run_id: UUID,
         tool_name: str,
-        input_str: str,
+        tool_input: Any,
         parent_run_id: UUID | None = None,
     ) -> None:
         self._open_span(
             run_id,
             tool_name,
             span_type="tool",
-            input_data={"input": input_str},
+            input_data={"input": tool_input},
             parent_run_id=parent_run_id,
         )
 
     def on_tool_end(
         self,
-        output: str,
+        output: Any,
         *,
         run_id: UUID,
         **kwargs: Any,
     ) -> None:
         try:
-            self._close_span(run_id, output_data={"output": str(output)})
+            self._close_span(run_id, output_data=_tool_result(output))
             self._maybe_close_auto_trace()
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: AmundCallbackHandler.on_tool_end swallowed: %s", exc)

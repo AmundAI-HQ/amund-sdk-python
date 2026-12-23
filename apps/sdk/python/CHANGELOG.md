@@ -11,6 +11,16 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Fixed
+
+- **LangChain and LangGraph tool calls are recorded as data, not display text** (amund-agile#630).
+  Tool arguments used to be stored as Python text (`"{'order_id': 'ord_42'}"`) and results as the text
+  of the whole `ToolMessage`, including its `tool_call_id`. Arguments are now a dict, and the result is
+  the content the model sees; a failed tool message also keeps `"status": "error"`. Inline media in
+  tool payloads is replaced by a placeholder. Values that JSON cannot hold are still stored as text.
+- **OpenAI Agents: a tool called without arguments records `{}`** instead of no input, so it no longer
+  looks like missing data.
+
 ## [0.13.1] — 2026-12-23
 
 ### Fixed

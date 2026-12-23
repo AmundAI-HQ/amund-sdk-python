@@ -205,6 +205,24 @@ def test_function_tool_emits_tool_span():
     assert "ok" in span.output_data
 
 
+@pytest.mark.parametrize("raw", ["{}", {}])
+def test_tool_without_arguments_records_an_empty_dict(raw):
+    """A no-argument call is a known call with no arguments, not a missing input."""
+    state, root_span = _start_trace()
+    hooks = adapter._build_av_run_hooks()(
+        state, root_span, {"name": "agent_a"}, user_hooks=None
+    )
+    agent = SimpleNamespace(name="agent_a", model="gpt-4o")
+    tool = SimpleNamespace(name="list_orders")
+    context = SimpleNamespace(tool_arguments=raw)
+
+    asyncio.run(hooks.on_tool_start(context, agent, tool))
+    asyncio.run(hooks.on_tool_end(context, agent, tool, result="ok"))
+
+    span = next(s for s in state.completed_spans if s.type == SpanType.TOOL)
+    assert span.input_data == {}
+
+
 def test_handoff_emits_handoff_span_and_subsequent_llm_uses_target_name():
     state, root_span = _start_trace()
     holder = {"name": "agent_a"}

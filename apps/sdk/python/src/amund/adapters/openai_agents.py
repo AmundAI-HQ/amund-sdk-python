@@ -687,8 +687,8 @@ def _build_av_run_hooks() -> Any:
                             if isinstance(input_args, str)
                             else input_args
                         )
-                        # Skip empty dicts — no-arg tools have nothing to show
-                        if parsed:
+                        # Keep ``{}``: "no arguments" is not "arguments not captured".
+                        if parsed is not None:
                             span.input_data = _safe_json(parsed)
                     except Exception:  # noqa: BLE001
                         span.input_data = {"arguments": str(input_args)}
