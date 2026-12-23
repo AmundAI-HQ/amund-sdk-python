@@ -7,6 +7,7 @@ directly with mock arguments. Uses _get_last_trace() to inspect span output.
 # ruff: noqa: E501, SIM117
 from __future__ import annotations
 
+import json
 import uuid
 
 import pytest
@@ -641,3 +642,105 @@ def test_framework_is_set_by_tool_callbacks_without_any_chain():
     handler.on_tool_end("out", run_id=run_id)
 
     assert tracing._get_last_trace()["resource"]["amund.framework"] == "langchain"
+
+
+# ---------------------------------------------------------------------------
+# Tool calls are recorded as data, not display text (amund-agile#630)
+# ---------------------------------------------------------------------------
+
+
+def _record_tool(output, *, input_str="in", **start_kwargs) -> dict:
+    handler = AmundCallbackHandler("test-agent")
+    run_id = uuid.uuid4()
+    with tracing.run("test-agent"):
+        handler.on_tool_start(
+            _tool_serialized("t"), input_str, run_id=run_id, **start_kwargs
+        )
+        handler.on_tool_end(output, run_id=run_id)
+    trace = tracing._get_last_trace()
+    assert trace is not None
+    return next(s for s in trace["spans"] if s.get("type") == "tool")
+
+
+def test_real_langchain_tool_call_records_structured_args_and_content():
+    """Through the real LangChain dispatch: args stay a dict, the result is what the model sees."""
+    tools = pytest.importorskip("langchain_core.tools")
+
+    @tools.tool
+    def lookup_order(order_id: str, urgent: bool) -> dict:
+        """Look up an order."""
+        return {"status": "declined", "amount": 12.5}
+
+    call = {
+        "name": "lookup_order",
+        "args": {"order_id": "ord_42", "urgent": True},
+        "id": "call_1",
+        "type": "tool_call",
+    }
+    with tracing.run("test-agent"):
+        lookup_order.invoke(
+            call, config={"callbacks": [AmundCallbackHandler("test-agent")]}
+        )
+    trace = tracing._get_last_trace()
+    assert trace is not None
+    s = next(s for s in trace["spans"] if s.get("type") == "tool")
+    assert s["input_data"] == {"input": {"order_id": "ord_42", "urgent": True}}
+    assert json.loads(s["output_data"]["output"]) == {
+        "status": "declined",
+        "amount": 12.5,
+    }
+    assert "call_1" not in json.dumps(s["output_data"])
+
+
+def test_tool_without_arguments_records_an_empty_dict():
+    assert _record_tool("ok", input_str="{}", inputs={})["input_data"] == {"input": {}}
+
+
+def test_tool_error_message_keeps_its_status():
+    messages = pytest.importorskip("langchain_core.messages")
+    msg = messages.ToolMessage("boom", tool_call_id="c1", status="error")
+    assert _record_tool(msg)["output_data"] == {"output": "boom", "status": "error"}
+
+
+def test_tool_payload_is_a_snapshot_and_always_json_safe():
+    class Opaque:
+        def __init__(self) -> None:
+            self.hidden = "not shown by str()"
+
+        def __str__(self) -> str:
+            return "<opaque>"
+
+    args = {"conn": Opaque(), "ids": [1]}
+    result = {"rows": [1, 2], "conn": Opaque()}
+    handler = AmundCallbackHandler("test-agent")
+    run_id = uuid.uuid4()
+    with tracing.run("test-agent"):
+        handler.on_tool_start(_tool_serialized("t"), "x", run_id=run_id, inputs=args)
+        args["ids"].append(2)
+        handler.on_tool_end(result, run_id=run_id)
+        result["rows"].clear()
+    trace = tracing._get_last_trace()
+    assert trace is not None
+    s = next(s for s in trace["spans"] if s.get("type") == "tool")
+    assert s["input_data"] == {"input": {"conn": "<opaque>", "ids": [1]}}
+    assert s["output_data"] == {"output": {"rows": [1, 2], "conn": "<opaque>"}}
+    # NaN is not JSON, and neither is an arbitrary object: both keep the old text form.
+    assert _record_tool({"x": float("nan")})["output_data"] == {"output": "{'x': nan}"}
+    assert _record_tool(Opaque())["output_data"] == {"output": "<opaque>"}
+
+
+def test_tool_message_media_is_stubbed():
+    messages = pytest.importorskip("langchain_core.messages")
+    b64 = "iVBORw0KGgo" + "A" * 400
+    msg = messages.ToolMessage(
+        [
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:image/png;base64,{b64}"},
+            }
+        ],
+        tool_call_id="c1",
+    )
+    out = _record_tool(msg)["output_data"]
+    assert isinstance(out["output"], list)
+    assert b64 not in json.dumps(out)
