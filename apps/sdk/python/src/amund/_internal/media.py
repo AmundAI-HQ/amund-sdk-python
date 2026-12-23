@@ -154,8 +154,12 @@ def _is_inline_payload(value: Any) -> bool:
         return True
     if not isinstance(value, str) or len(value) < 16 or _is_http_url(value):
         return False
+    if parse_data_uri(value) is not None:
+        return True
+    # Fail closed: accept whitespace, URL-safe alphabet and missing padding.
+    compact = "".join(value.split()).replace("-", "+").replace("_", "/")
     try:
-        base64.b64decode(value.replace("\n", "").replace("\r", ""), validate=True)
+        base64.b64decode(compact + "=" * (-len(compact) % 4), validate=True)
     except (binascii.Error, ValueError):
         return False
     return True
@@ -217,10 +221,6 @@ def _try_stub_output(part: dict[str, Any]) -> dict[str, Any] | None:
 
 def _try_stub_dict(part: dict[str, Any]) -> dict[str, Any] | None:
     """Return a blob stub if ``part`` is an inline binary media part, else ``None``."""
-    output = _try_stub_output(part)
-    if output is not None:
-        return output
-
     part_type = part.get("type")
 
     # Already a stripped blob stub — leave untouched (idempotent).
@@ -372,6 +372,11 @@ def strip_inline_media_with_count(
         return value, 0
 
     if isinstance(value, dict):
+        output = _try_stub_output(value)
+        if output is not None:
+            # Kept fields may hold more media (a second bytes field): scan them too.
+            rest, n = strip_inline_media_with_count(output, _max_depth=_max_depth - 1)
+            return rest, n + 1
         stub = _try_stub_dict(value)
         if stub is not None:
             return stub, 1
