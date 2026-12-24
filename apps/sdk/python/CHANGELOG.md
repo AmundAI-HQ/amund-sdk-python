@@ -20,6 +20,8 @@ because they are released in lockstep. Expect the numbers to diverge.
   tool payloads is replaced by a placeholder. Values that JSON cannot hold are still stored as text.
 - **OpenAI Agents: a tool called without arguments records `{}`** instead of no input, so it no longer
   looks like missing data.
+- **OpenAI Agents: a shortened payload is always flagged** with `"_truncated": true`
+  (amund-agile#649). A long list used to be cut with no sign that anything was missing.
 
 ## [0.13.1] — 2026-12-23
 
