@@ -11,6 +11,8 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.13.7] — 2026-12-24
+
 ### Fixed
 
 - **Spans lost because the sending queue is full are now counted.** They were discarded without a word. They now
