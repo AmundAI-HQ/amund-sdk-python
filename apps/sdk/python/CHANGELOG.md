@@ -11,6 +11,8 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.13.5] — 2026-12-24
+
 ### Fixed
 
 - **`flush()` and `delivery_stats()` now cover traces.** Runs are sent by a separate exporter that neither
