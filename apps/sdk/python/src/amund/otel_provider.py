@@ -98,6 +98,7 @@ from amund._internal.redaction import (
     RedactionConfig,
     redact_for_cut,
 )
+from amund._internal.run_state import RUN_ATTRIBUTES_KEY
 from amund._internal.span_ids import otel_span_id_for
 from amund._version import __version__
 
@@ -634,6 +635,7 @@ class _OtelEngine:
         self.exporter: SpanExporter | None = None
         self.max_field_bytes: int = DEFAULT_MAX_FIELD_BYTES
         self._atexit_registered = False
+        self._background_flush: threading.Thread | None = None
 
     def configure(
         self,
@@ -785,6 +787,21 @@ class _OtelEngine:
             logger.debug("amund: TracerProvider.force_flush swallowed: %s", exc)
             _report(exc, "amund.otel_provider.01")
             return False
+
+    def flush_in_background(self) -> None:
+        """Start a flush on a daemon thread and return at once.
+
+        One at a time: spans queued while one runs leave with it or with the
+        batch processor's next scheduled export.
+        """
+        running = self._background_flush
+        if running is not None and running.is_alive():
+            return
+        thread = threading.Thread(
+            target=self.flush, name="amund-run-state-flush", daemon=True
+        )
+        self._background_flush = thread
+        thread.start()
 
     def resolve_sampled(self, trace_id_int: int) -> bool:
         """Run the root sampler directly for a trace id with no real parent.
@@ -1007,6 +1024,9 @@ def _span_dict_to_otel_attributes(
         # round-tripping through OTel's Status object.
         attrs["amund.error_message"] = str(error_message)
 
+    # Run state and root marker (EVAL-SETTLE-03, -15): already full wire names.
+    attrs.update(span_dict.get(RUN_ATTRIBUTES_KEY) or {})
+
     return attrs
 
 
@@ -1033,6 +1053,51 @@ def _prompt_refs_by_span(
         if target:
             out[target] = ref
     return out
+
+
+def emit_open_run_span(
+    span_dict: dict[str, Any],
+    trace_dict: dict[str, Any],
+    resource_dict: dict[str, Any],
+) -> None:
+    """Send one finished child span of a run that is still open, then flush.
+
+    Its parent is the run's root, which has not been exported yet, under the
+    span id the root will get. So the server sees a child whose parent is still
+    to come, never a second root. It carries the trace-level fields, as a root
+    would. No-op if the engine is not configured.
+    """
+    engine = _engine
+    tracer = engine.tracer
+    if tracer is None:
+        return
+    trace_id_int = int(span_dict["trace_id"], 16)
+    parent = SpanContext(
+        trace_id=trace_id_int,
+        span_id=int(otel_span_id_for(span_dict["parent_span_id"]), 16),
+        is_remote=False,
+        trace_flags=TraceFlags(
+            TraceFlags.SAMPLED
+            if engine.resolve_sampled(trace_id_int)
+            else TraceFlags.DEFAULT
+        ),
+    )
+    at_ns = _iso_to_ns(span_dict["started_at"])
+    otel_span: Span = tracer.start_span(
+        name=span_dict["name"],
+        context=set_span_in_context(NonRecordingSpan(parent)),
+        kind=SpanKind.INTERNAL,
+        attributes=_span_dict_to_otel_attributes(
+            span_dict,
+            trace_dict,
+            resource_dict,
+            is_root=True,
+            max_field_bytes=engine.max_field_bytes,
+        ),
+        start_time=at_ns,
+    )
+    otel_span.end(end_time=at_ns)
+    engine.flush_in_background()
 
 
 def emit_trace_entry(entry: dict[str, Any]) -> None:
@@ -1108,6 +1173,13 @@ def emit_trace_entry(entry: dict[str, Any]) -> None:
         if parent_id_hex and parent_id_hex in span_ctx_by_id:
             parent_ctx = set_span_in_context(
                 NonRecordingSpan(span_ctx_by_id[parent_id_hex])
+            )
+        elif span_id_hex != root_span_id and root_span_id in span_ctx_by_id:
+            # EVAL-SETTLE-15: the parent never closed, so it is not in this
+            # trace. Hang the span off the root: under the 0x1 placeholder the
+            # server would count it as a second root.
+            parent_ctx = set_span_in_context(
+                NonRecordingSpan(span_ctx_by_id[root_span_id])
             )
 
         attributes = _span_dict_to_otel_attributes(

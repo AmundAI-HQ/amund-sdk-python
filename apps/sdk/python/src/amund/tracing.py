@@ -36,6 +36,7 @@ pass is gone.
 
 import functools
 import logging
+import threading
 import time
 import uuid
 from contextvars import ContextVar
@@ -61,6 +62,16 @@ from amund._internal.attribution import (
 from amund._internal.errors import absorb_errors
 from amund._internal.harness import clean_harness_layer, merge_harness
 from amund._internal.redaction import DISABLED_CONFIG, RedactionConfig, redact_for_cut
+from amund._internal.run_state import (
+    RUN_ATTRIBUTES_KEY,
+    STATE_DONE,
+    STATE_ENDED_OPEN,
+    STATE_OPEN,
+    STATE_WAITING,
+    clean_state_reason,
+    fold_run_attributes,
+    run_attributes,
+)
 from amund.spans import SpanData, SpanType
 
 logger = logging.getLogger("amund")
@@ -144,6 +155,19 @@ class _TraceState:
     # MHQ-1928: manual ``span(..., "tool")`` spans already standing in for an
     # inferred tool span, so one manual span never absorbs two tool calls.
     matched_tool_spans: set[str] = field(default_factory=set)
+    # EVAL-SETTLE-15: True when the trace id came from an incoming traceparent.
+    # Another service owns that trace's root, so this one is not marked as it.
+    continues_trace: bool = False
+    # EVAL-SETTLE-03: run state set by the app (``mark_waiting()`` and friends).
+    run_state: str | None = None
+    run_state_reason: str | None = None
+    # EVAL-SETTLE-09: pauses a framework adapter saw and has not seen resumed,
+    # e.g. ``("langgraph", thread_id)``. Any left when the run closes means it
+    # ended with its work still open.
+    open_pauses: set[tuple[str, str | None]] = field(default_factory=set)
+    # Orders ``mark_*()`` against the run closing: a ``waiting`` span sent after
+    # the root would leave the server holding a finished run.
+    run_state_lock: Any = field(default_factory=threading.RLock)
 
 
 def claim_manual_tool_span(
@@ -622,6 +646,29 @@ def root_error_message(exc: BaseException) -> str:
     return f"{name}: {text}"
 
 
+def _closing_run_state(state: _TraceState, root_span: SpanData) -> str | None:
+    """The run state the root span reports, or None to report none.
+
+    An end state the app set wins over what an adapter saw. ``waiting`` is not an
+    end state: a run that closes on an unanswered pause ended open, and one that
+    closes otherwise has resumed, so its root says ``open``. The server keeps the
+    last state it was given and would otherwise hold a closed run for days. A
+    failed run ended, whatever was pending, so an adapter's pause is ignored.
+    """
+    if state.run_state in (STATE_DONE, STATE_ENDED_OPEN):
+        return state.run_state
+    if state.open_pauses and root_span.status != "failed":
+        return STATE_ENDED_OPEN
+    return STATE_OPEN if state.run_state == STATE_WAITING else None
+
+
+def _root_run_attributes(state: _TraceState, root_span: SpanData) -> dict[str, Any]:
+    """``amund.run.*`` attributes for the root span (EVAL-SETTLE-03, -09, -15)."""
+    return run_attributes(
+        root=not state.continues_trace, state=_closing_run_state(state, root_span)
+    )
+
+
 def _build_trace_dict(
     state: _TraceState,
     root_span: SpanData,
@@ -688,6 +735,9 @@ def _build_trace_dict(
         "trace": trace_fields,
         "spans": [s.to_dict() for s in all_spans],
     }
+    run_attrs = _root_run_attributes(state, root_span)
+    if run_attrs:
+        entry["spans"][0][RUN_ATTRIBUTES_KEY] = run_attrs
     # Per-trace ``source_override`` wins over the process-level ``_source``.
     # The override exists so Amund's own API process — which hosts both
     # the Copilot graph and the Anomaly Investigator agent — can tag each
@@ -780,7 +830,7 @@ def _finish_trace(entry: dict[str, Any]) -> None:
     if _env.is_legacy_transport():
         if _transport is not None:
             try:
-                _transport.track({"traces": [entry]})
+                _transport.track({"traces": [fold_run_attributes(entry)]})
             except Exception as exc:  # noqa: BLE001
                 logger.debug("amund: _finish_trace legacy-path swallowed: %s", exc)
                 _report(exc, "amund.tracing._finish_trace.legacy")
@@ -897,6 +947,134 @@ def set_prompt(name: str, version: int | str | None = None) -> None:
         add_prompt_ref(state.prompts, ref)
 
 
+def _set_run_state(run_state: str, reason: str | None = None) -> None:
+    """Record ``run_state`` on the open run; send ``waiting`` straight away."""
+    state = get_active_trace()
+    if state is None:
+        logger.debug("amund: run state %r set with no open trace; ignored", run_state)
+        return
+    with state.run_state_lock:
+        if state.is_closed:  # closed by another thread since the read above
+            return
+        if (state.run_state, state.run_state_reason) == (run_state, reason):
+            return
+        state.run_state = run_state
+        state.run_state_reason = reason
+        if run_state == STATE_WAITING and state.span_stack:
+            _send_run_state_span(state, state.span_stack[0], reason)
+
+
+def _send_run_state_span(
+    state: _TraceState, root_span: SpanData, reason: str | None
+) -> None:
+    """Send ``waiting`` now, on its own span, while the run stays open.
+
+    The run's other spans are sent only when it closes, which may be days away.
+    This zero-duration child of the (unsent) root carries the state instead. It
+    is not added to ``completed_spans``, or it would be sent twice. It is named
+    after the agent because, until the root arrives, the server names the run
+    after the only span it has.
+
+    The server takes a run's thread, user, process and metadata only from the
+    first batch it stores, which may be this one, so the marker carries the
+    trace fields known so far. The outcome, prompts and record keys travel on
+    the root as usual. The framework is left out because the server re-reads the
+    agent name from the root only while the run has no framework.
+    """
+    now = _now_iso()
+    marker = SpanData(
+        trace_id=state.trace_id,
+        type=SpanType.CUSTOM,
+        name=state.agent_name,
+        parent_span_id=root_span.span_id,
+        started_at=now,
+        ended_at=now,
+        duration_ms=0,
+    ).to_dict()
+    marker[RUN_ATTRIBUTES_KEY] = run_attributes(state=STATE_WAITING, reason=reason)
+
+    built = _build_trace_dict(state, root_span)
+    trace_fields = {
+        k: v for k, v in built["trace"].items() if k not in ("prompts", "record_keys")
+    }
+    resource = {
+        k: v for k, v in built.get("resource", {}).items() if k != "amund.framework"
+    }
+
+    from amund._internal import env as _env  # noqa: PLC0415
+
+    if _env.is_legacy_transport():
+        if _transport is not None:
+            entry: dict[str, Any] = {"trace": trace_fields, "spans": [marker]}
+            if resource:
+                entry["resource"] = resource
+            _transport.track({"traces": [fold_run_attributes(entry)]})
+        return
+
+    from amund.otel_provider import emit_open_run_span  # noqa: PLC0415
+
+    # Without the agent: in an export shared with the root, the server would
+    # name the run from this span instead.
+    del trace_fields["agent"]
+    emit_open_run_span(marker, trace_fields, resource)
+
+
+@absorb_errors(fingerprint="amund.mark_waiting")
+def mark_waiting(reason: str) -> None:
+    """Say that the open run is waiting and will continue. **Experimental.**
+
+        with amund.run("refund-agent"):
+            amund.mark_waiting("human")
+            decision = wait_for_approval()   # the run stays open
+            ...
+
+    ``reason`` is ``"human"``, ``"external"`` or ``"scheduled"``. Any other
+    value is dropped with a one-time warning and the run is still marked as
+    waiting. The state is sent in the background right away, because the run's
+    own spans are sent only when it closes.
+
+    Closing the run ends the wait. If your code returns here and picks the work
+    up later in another run, use :func:`mark_ended_open` instead.
+
+    Acts on the run in the current context, like :func:`link_record`: a thread
+    you start yourself has no run unless you copy the context into it. No-op
+    (with a debug log) when no trace is open. Never raises. The name and
+    behaviour may change in a later release.
+    """
+    _set_run_state(STATE_WAITING, clean_state_reason(reason))
+
+
+@absorb_errors(fingerprint="amund.mark_done")
+def mark_done() -> None:
+    """Say that the open run finished its work. **Experimental.**
+
+    Recorded on the run's root span and sent when the run closes. Usually not
+    needed: a run that closes is already read as finished. Use it to override
+    an earlier :func:`mark_ended_open`, or a pause that a framework adapter
+    recorded. It says nothing about success; use :func:`set_outcome` for that.
+
+    No-op (with a debug log) when no trace is open. Never raises. The name and
+    behaviour may change in a later release.
+    """
+    _set_run_state(STATE_DONE)
+
+
+@absorb_errors(fingerprint="amund.mark_ended_open")
+def mark_ended_open() -> None:
+    """Say that this run ends with its work still open. **Experimental.**
+
+    For a run that stops here and is picked up by a later run, for example one
+    that returns to ask for an approval. Recorded on the run's root span and
+    sent when the run closes. The LangGraph and OpenAI Agents adapters set it
+    for you when a run stops on an interrupt or a tool approval; a state you
+    set yourself wins over theirs.
+
+    No-op (with a debug log) when no trace is open. Never raises. The name and
+    behaviour may change in a later release.
+    """
+    _set_run_state(STATE_ENDED_OPEN)
+
+
 def link_fetched_prompt(name: Any, version: Any) -> bool:
     """Link the open run (if any) to a prompt fetched via ``get_prompt`` (UP-09).
 
@@ -992,7 +1170,8 @@ def trace_agent(name_or_func=None):
                     # state leaked into the ContextVar still looking live, so
                     # `get_active_trace()` — and every is_closed check written
                     # before it — could not tell it apart from a running trace.
-                    state.is_closed = True
+                    with state.run_state_lock:
+                        state.is_closed = True
                     # MHQ-1157: same rule as run() — a declared outcome wins,
                     # a raise is a fact (success=False), and a clean return
                     # is not proof of success, so it sends nothing.
@@ -1184,6 +1363,7 @@ class TracedRun:
                 logger.debug("amund: failed to parse incoming traceparent: %s", exc)
                 _report(exc, "amund.tracing.traceparent_parse")
 
+        continues_trace = trace_id is not None
         if trace_id is None:
             trace_id = uuid.uuid4().hex
 
@@ -1191,6 +1371,7 @@ class TracedRun:
             trace_id=trace_id,
             agent_name=self._agent_name,
             identity_source=self._identity_source,
+            continues_trace=continues_trace,
         )
         # AGE-240: capture the framework active at trace start (adapters
         # generally activate later via __enter__ on the wrapped call, but
@@ -1259,7 +1440,8 @@ class TracedRun:
                 # LangGraph runs callbacks in a different asyncio Task).
                 # Fall back to setting the var to None in the current context.
                 _active_trace.set(None)
-            self._state.is_closed = True
+            with self._state.run_state_lock:
+                self._state.is_closed = True
             entry = _build_trace_dict(
                 self._state,
                 self._root_span,
