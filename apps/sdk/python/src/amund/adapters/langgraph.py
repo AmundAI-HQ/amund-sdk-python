@@ -142,6 +142,28 @@ def _is_control_flow(exc: BaseException | None) -> bool:
     return False
 
 
+# The control-flow exceptions that mean "stopped to wait for input". The rest
+# (``ParentCommand`` handoffs, ``GraphDrained``) do not leave a question open.
+_INTERRUPT_EXC_NAMES = frozenset({"GraphInterrupt", "NodeInterrupt"})
+
+
+def _is_interrupt(exc: BaseException | None) -> bool:
+    """True for a LangGraph interrupt (EVAL-SETTLE-09)."""
+    return any(
+        cls.__name__ in _INTERRUPT_EXC_NAMES
+        and (cls.__module__ or "").startswith("langgraph")
+        for cls in type(exc).__mro__
+    )
+
+
+def _is_resume(inputs: Any) -> bool:
+    """True for ``Command(resume=...)``, the input that answers an interrupt."""
+    return (
+        type(inputs).__name__ == "Command"
+        and getattr(inputs, "resume", None) is not None
+    )
+
+
 # ----- MHQ-1403: de-duplicate by LangChain run_id across handlers -----
 
 # One real LLM/chain/tool call carries ONE LangChain ``run_id``. When this
@@ -642,6 +664,8 @@ class LangGraphCallbackHandler(AmundCallbackHandler):
         # MHQ-1403: identity for run_id ownership + runs another handler owns.
         self._claim_token = uuid.uuid4().hex
         self._dup_runs: set[str] = set()
+        # EVAL-SETTLE-09: LangGraph thread of each in-flight chain run.
+        self._run_threads: dict[str, str] = {}
 
     # ------------------------------------------------------------------
     # MHQ-1405 / MHQ-1403 overrides of the generic handler's helpers.
@@ -673,6 +697,46 @@ class LangGraphCallbackHandler(AmundCallbackHandler):
             error = None
         super()._close_span(run_id, output_data=output_data, error=error)
 
+    def _note_thread(
+        self,
+        run_id: UUID,
+        parent_run_id: UUID | None,
+        inputs: Any,
+        metadata: Any,
+    ) -> None:
+        """Remember the run's thread, and clear its pause if this resumes it.
+
+        A resume is ``Command(resume=...)``, or a new top-level call on the same
+        thread (LangGraph drops the old interrupt when given new input).
+        """
+        md = metadata if isinstance(metadata, dict) else {}
+        thread_id = md.get("thread_id")
+        if thread_id is None:
+            return
+        thread = str(thread_id)
+        self._run_threads[str(run_id)] = thread
+        state = get_active_trace()
+        if state is None or not state.open_pauses:
+            return
+        new_call = parent_run_id is None and not md.get("langgraph_node")
+        if new_call or _is_resume(inputs):
+            state.open_pauses.discard((self._framework_name, thread))
+
+    def _note_interrupt(self, run_id: UUID, error: BaseException) -> None:
+        """EVAL-SETTLE-09: an interrupt leaves the run's work open.
+
+        LangGraph raises it only as far as the graph that owns the checkpoint.
+        That graph then returns normally, with ``__interrupt__`` in what the
+        caller gets but not in what ``on_chain_end`` gets, so the node's own
+        error callback is the one place every supported version reports it.
+        """
+        if not _is_interrupt(error):
+            return
+        state = get_active_trace() or getattr(self._run_context, "_state", None)
+        if state is not None:
+            thread = self._run_threads.get(str(run_id))
+            state.open_pauses.add((self._framework_name, thread))
+
     def _root_native_name(  # type: ignore[override]
         self, serialized: dict[str, Any] | None, kwargs: dict[str, Any]
     ) -> str | None:
@@ -698,6 +762,8 @@ class LangGraphCallbackHandler(AmundCallbackHandler):
         if _is_control_flow(error):
             error = None
         super()._maybe_close_auto_trace(error=error)
+        if not self._span_stack and not self._root_run_ids:
+            self._run_threads.clear()
 
     # ------------------------------------------------------------------
     # Issue 2 — _active_trace + W3C trace_id bridge.
@@ -802,6 +868,11 @@ class LangGraphCallbackHandler(AmundCallbackHandler):
                     exc,
                 )
 
+        try:
+            self._note_thread(run_id, parent_run_id, inputs, kwargs.get("metadata"))
+        except Exception as exc:  # noqa: BLE001 — non-invasive
+            logger.debug("amund: LangGraph thread note swallowed: %s", exc)
+
         # Defer to the parent's behavior. The langgraph node name lives in
         # serialized["id"] (e.g., ["langgraph", "graph", "CompiledStateGraph"]).
         # The parent already records the chain start as a span; we only need
@@ -885,6 +956,7 @@ class LangGraphCallbackHandler(AmundCallbackHandler):
             self._maybe_pop_summarization_stack(run_id)
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: summarization-stack pop swallowed: %s", exc)
+        self._run_threads.pop(str(run_id), None)
         super().on_chain_end(outputs, run_id=run_id, **kwargs)
 
     def on_chain_error(
@@ -898,6 +970,12 @@ class LangGraphCallbackHandler(AmundCallbackHandler):
             self._maybe_pop_summarization_stack(run_id)
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: summarization-stack pop (error) swallowed: %s", exc)
+        # Before the parent's handling, which may close the trace.
+        try:
+            self._note_interrupt(run_id, error)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("amund: LangGraph interrupt note swallowed: %s", exc)
+        self._run_threads.pop(str(run_id), None)
         super().on_chain_error(error, run_id=run_id, **kwargs)
 
     def _maybe_pop_summarization_stack(self, run_id: UUID) -> None:

@@ -57,7 +57,7 @@ def test_track_queues_a_v2_trace(queued: list[dict[str, Any]]) -> None:
     assert span["cost_usd"] == 0.012
     assert span["model"] == "gpt-4.1-nano"
     assert span["input_tokens"] == 100
-    assert span["metadata"] == {"customer_tier": "pro"}
+    assert span["metadata"] == {"customer_tier": "pro", "amund.run.root": True}
     assert _get_last_trace()["trace"]["agent"] == "lead-qualifier"
 
 

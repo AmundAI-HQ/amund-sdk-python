@@ -115,3 +115,34 @@ def legacy_identity(monkeypatch):
     Used by tests that pin the old "every chain is an agent span" shape.
     """
     monkeypatch.setenv("AMUND_AGENT_IDENTITY", "legacy")
+
+
+@pytest.fixture
+def wire():
+    """The real OTLP pipeline, answered in memory; ``wire.spans`` is what was sent.
+
+    The batch delay is a minute, so a span that shows up without
+    ``wire.flush()`` was flushed by the SDK itself.
+    """
+    from amund.otel_provider import get_engine
+    from tests._otlp_stub import OtlpWire
+
+    engine = get_engine()
+    engine.configure(
+        endpoint="http://localhost:0/api/v1/otlp/v1/traces",
+        api_key="test",  # pragma: allowlist secret
+        sample_rate=1.0,
+        schedule_delay_millis=60_000,
+        max_queue_size=4096,
+        max_export_batch_size=512,
+        max_field_bytes=65536,
+        timeout=1.0,
+        redaction_config=None,
+    )
+    stub = OtlpWire()
+    stub.attach(engine.exporter._inner)
+    stub.flush = engine.flush
+    try:
+        yield stub
+    finally:
+        engine.reset_for_testing()

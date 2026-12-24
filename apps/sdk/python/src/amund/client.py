@@ -18,6 +18,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from amund._internal import env as _env
 from amund._internal.redaction import RedactionConfig
+from amund._internal.run_state import RUN_ROOT_ATTR
 from amund.spans import SpanData
 from amund.tracing import (
     _send_trace,
@@ -289,7 +290,8 @@ class _Client:
         span.total_tokens = total_tokens
         span.cost_usd = cost
         span.error_message = error_message
-        span.metadata = metadata
+        # EVAL-SETTLE-15: this path is JSON, where the marker is span metadata.
+        span.metadata = {**(metadata or {}), RUN_ROOT_ATTR: True}
 
         trace_payload: dict[str, Any] = {
             "trace_id": trace_id,
