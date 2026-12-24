@@ -29,6 +29,11 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 - A span whose parent never closed is now attached to the run's root span instead of to a
   placeholder parent, which made it look like a second root.
+
+## [0.13.4] — 2026-12-24
+
+### Fixed
+
 - **An API key with a hidden or masked character is reported at start-up.** A key copied while masked
   (`mhq_ab••••`), or with a zero-width space in it, crashed the sending thread. The SDK now logs one warning,
   without the key, and stays off, as it already did for a space or line break.
