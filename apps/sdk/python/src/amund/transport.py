@@ -143,6 +143,9 @@ class BatchTransport:
         self._last_export_success_at: float | None = None
         self._enqueued_seq: int = 0
         self._completed_seq: int = 0
+        # Spans the OTLP trace exporter is sending. Kept apart from _in_flight,
+        # which flush() waits on for this transport's own queue.
+        self._trace_spans_in_flight: int = 0
 
         self._thread = threading.Thread(
             target=self._run,
@@ -156,6 +159,11 @@ class BatchTransport:
     def redaction_config(self) -> RedactionConfig:
         """The active redaction config (set at construction)."""
         return self._redaction_config
+
+    def record_trace_in_flight(self, delta: int) -> None:
+        """Called by the OTLP trace exporter as a send starts and ends."""
+        with self._stats_lock:
+            self._trace_spans_in_flight += delta
 
     def _record_delivery_sent(self, count: int) -> None:
         with self._stats_lock:
@@ -591,7 +599,7 @@ class BatchTransport:
             return {
                 "spans_sent": self._spans_sent,
                 "spans_dropped": self._spans_dropped,
-                "in_flight": self._in_flight,
+                "in_flight": self._in_flight + self._trace_spans_in_flight,
                 "queued": self._queue.size,
                 "last_export_error": self._last_export_error,
                 "last_export_error_at": self._last_export_error_at,
