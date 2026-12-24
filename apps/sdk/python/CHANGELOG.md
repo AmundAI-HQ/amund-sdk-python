@@ -17,6 +17,13 @@ because they are released in lockstep. Expect the numbers to diverge.
   inside a string, and a secret value that was cut before its closing quote. A field named only `token` is redacted
   when its value looks like a credential; token counts and log-prob words are kept.
 
+### Fixed
+
+- **A slow answer from Amund is no longer reported as lost traces.** The SDK gave up after 4 seconds, although Amund
+  often saved the spans moments later. It now waits up to 10 seconds for an answer. Reaching Amund, retries and process
+  exit keep the 4-second limit. If no answer comes, the warning and `last_export_error` in `delivery_stats()` say the spans
+  may have been received.
+
 ## [0.13.7] — 2026-12-24
 
 ### Fixed
