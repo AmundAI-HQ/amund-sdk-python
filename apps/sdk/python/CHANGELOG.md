@@ -15,8 +15,24 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 - Redaction now also covers the error text in a failed step's status.
 
+### Added
+
+- **Run state (experimental): `amund.mark_waiting(reason)`, `amund.mark_done()` and
+  `amund.mark_ended_open()`.** They tell Amund whether the open run is waiting (`"human"`,
+  `"external"` or `"scheduled"`), finished, or ending with its work still open. `mark_waiting` is
+  sent in the background right away; the other two are sent with the root span. An invalid reason
+  is dropped with a one-time warning. With no open run they do nothing. Names and behaviour may
+  still change.
+- **LangGraph and OpenAI Agents: a run that stops on an interrupt or a tool approval is recorded as
+  `ended_open`**, unless your code set a state itself or the run failed. A handoff
+  (`Command(graph=Command.PARENT)`) is not an interrupt.
+- The run's root span carries `amund.run.root` (experimental). A run that continues a trace from an
+  incoming `traceparent` does not carry it.
+
 ### Fixed
 
+- A span whose parent never closed is now attached to the run's root span instead of to a
+  placeholder parent, which made it look like a second root.
 - **A Strands swarm or graph that ends as failed is now recorded as failed.** Strands reports it only in the
   result it returns, so a swarm stopped by its own handoff, iteration or time limit looked like a run that
   finished. The run now shows as failed, with the reason (for example `Max handoffs reached: 3`).

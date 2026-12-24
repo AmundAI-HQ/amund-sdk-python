@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import logging
 import time
@@ -803,6 +804,42 @@ def _finalize_root_with_output(
         logger.debug("amund: structured output capture swallowed: %s", exc)
 
 
+def _pause_keys(interruptions: Any) -> set[tuple[str, str | None]]:
+    """One key per pending tool approval, by the tool call it asks about."""
+    keys: set[tuple[str, str | None]] = set()
+    for item in interruptions or ():
+        raw = getattr(item, "raw_item", None)
+        read = raw.get if isinstance(raw, dict) else functools.partial(_attr, raw)
+        call_id = read("call_id") or read("id")
+        keys.add((_FRAMEWORK_NAME, str(call_id) if call_id else None))
+    return keys
+
+
+def _attr(obj: Any, name: str) -> Any:
+    return getattr(obj, name, None)
+
+
+def _note_resume(state: _TraceState, run_input: Any) -> None:
+    """A ``RunState`` input continues a paused run: its approvals are answered.
+
+    Any that are still pending come back on the new result.
+    """
+    try:
+        get_interruptions = getattr(run_input, "get_interruptions", None)
+        if callable(get_interruptions):
+            state.open_pauses -= _pause_keys(get_interruptions())
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("amund: openai_agents resume note swallowed: %s", exc)
+
+
+def _note_interruptions(state: _TraceState, result: Any) -> None:
+    """EVAL-SETTLE-09: a result with ``interruptions`` stopped for approval."""
+    try:
+        state.open_pauses |= _pause_keys(getattr(result, "interruptions", None))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("amund: openai_agents interruption note swallowed: %s", exc)
+
+
 def _wrap_async_run(original):
     async def traced_run(starting_agent, input, *args, **kwargs):
         return await _traced_runner_call(
@@ -915,10 +952,12 @@ def _prepare_call(
         run_config=kwargs.get("run_config"),
     )
     kwargs["hooks"] = av_hooks
+    _note_resume(state, input)
     return state, current_agent_holder, auto_run_cm, root_span, av_hooks
 
 
 def _wrap_stream_events_for_close(
+    state: _TraceState,
     result: Any,
     root_span: SpanData,
     starting_agent: Any,
@@ -935,6 +974,7 @@ def _wrap_stream_events_for_close(
     original_stream_events = getattr(result, "stream_events", None)
     if original_stream_events is None:
         # Fallback: close immediately (better than leaking the trace).
+        _note_interruptions(state, result)
         av_hooks.finalize_open_agents()
         _finalize_root_with_output(root_span, starting_agent, result)
         if auto_run_cm is not None:
@@ -945,6 +985,7 @@ def _wrap_stream_events_for_close(
         return
 
     def _close(exc: BaseException | None = None) -> None:
+        _note_interruptions(state, result)
         av_hooks.finalize_open_agents()
         _finalize_root_with_output(root_span, starting_agent, result)
         _exit_auto_run(auto_run_cm, exc)
@@ -999,6 +1040,7 @@ def _traced_runner_call(
             owner_token = set_llm_owner(_FRAMEWORK_NAME)
             try:
                 result = await original(starting_agent, input, *args, **kwargs)
+                _note_interruptions(state, result)
                 av_hooks.finalize_open_agents()
                 _finalize_root_with_output(root_span, starting_agent, result)
                 return result
@@ -1033,11 +1075,12 @@ def _traced_runner_call(
         # fire, losing all child spans and cost data. Instead, wrap
         # stream_events() so the trace closes when iteration completes.
         _wrap_stream_events_for_close(
-            result, root_span, starting_agent, auto_run_cm, av_hooks
+            state, result, root_span, starting_agent, auto_run_cm, av_hooks
         )
         clear_active_framework()
         return result
 
+    _note_interruptions(state, result)
     av_hooks.finalize_open_agents()
     _finalize_root_with_output(root_span, starting_agent, result)
     _exit_auto_run(auto_run_cm)

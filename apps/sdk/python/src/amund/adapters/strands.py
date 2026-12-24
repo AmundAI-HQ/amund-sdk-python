@@ -49,6 +49,7 @@ from typing import Any
 
 from amund._internal.active_framework import reset_llm_owner, set_llm_owner
 from amund._internal.errors import absorb_errors
+from amund._internal.run_state import RUN_ROOT_ATTR
 
 logger = logging.getLogger("amund")
 
@@ -85,12 +86,15 @@ def _copy_span(span: Any, status: Any = None) -> Any:
     changes what the app's own exporters receive."""
     from opentelemetry.sdk.trace import ReadableSpan  # noqa: PLC0415
 
+    attributes = dict(span.attributes or {})
+    if span.parent is None:  # EVAL-SETTLE-15: on Amund's copy only
+        attributes[RUN_ROOT_ATTR] = True
     return ReadableSpan(
         name=span.name,
         context=span.context,
         parent=span.parent,
         resource=span.resource,
-        attributes=dict(span.attributes or {}),
+        attributes=attributes,
         events=tuple(span.events or ()),
         links=tuple(span.links or ()),
         kind=span.kind,
@@ -198,7 +202,13 @@ class _RoutingTracer:
         return cache[1]
 
     def start_span(self, *args: Any, **kwargs: Any) -> Any:
-        return self._av_target().start_span(*args, **kwargs)
+        target = self._av_target()
+        span = target.start_span(*args, **kwargs)
+        # EVAL-SETTLE-15: mark the root when it goes to Amund's own provider. On
+        # an app-owned provider only Amund's copy is marked (``_copy_span``).
+        if target is not self._av_inner and getattr(span, "parent", 0) is None:
+            span.set_attribute(RUN_ROOT_ATTR, True)
+        return span
 
     def start_as_current_span(self, *args: Any, **kwargs: Any) -> Any:
         return self._av_target().start_as_current_span(*args, **kwargs)

@@ -171,6 +171,16 @@ def test_zero_code_agent_spans_reach_the_amund_provider(engine):
     assert spans[0].resource.attributes["amund.sdk.version"] == __version__
 
 
+@pytest.mark.req("EVAL-SETTLE-15")
+def test_only_the_strands_root_carries_the_root_marker(engine):
+    model = _ScriptedModel([_tool_turn(), _text_turn("AAPL is 42")])
+    Agent(model=model, tools=[get_price], callback_handler=None)("price?")
+    spans = _recorded(engine)
+    marked = [s for s in spans if s.attributes.get("amund.run.root") is True]
+    assert marked == [s for s in spans if s.parent is None]
+    assert len(marked) == 1
+
+
 @pytest.mark.req("MHQ-133")
 def test_model_call_marks_strands_as_llm_owner(engine):
     model = _ScriptedModel([_text_turn("hi")])
@@ -251,6 +261,9 @@ def test_app_owned_provider_keeps_its_spans_and_amund_gets_a_copy(engine, monkey
     assert {s.name for s in app_exporter.spans} == {"chat", "other"}
     assert [s.name for s in amund_exporter.spans] == ["chat"]
     assert amund_exporter.spans[0] is not app_exporter.spans[0]
+    # EVAL-SETTLE-15: only Amund's copy carries the root marker.
+    assert amund_exporter.spans[0].attributes["amund.run.root"] is True
+    assert all("amund.run.root" not in s.attributes for s in app_exporter.spans)
     # Not on the Amund provider: no double export.
     assert _recorded(engine) == []
 
