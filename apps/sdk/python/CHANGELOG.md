@@ -11,6 +11,12 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Strands swarm or graph that ends as failed is now recorded as failed.** Strands reports it only in the
+  result it returns, so a swarm stopped by its own handoff, iteration or time limit looked like a run that
+  finished. The run now shows as failed, with the reason (for example `Max handoffs reached: 3`).
+
 ## [0.13.5] — 2026-12-24
 
 ### Fixed

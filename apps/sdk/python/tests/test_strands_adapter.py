@@ -285,3 +285,115 @@ def test_install_is_idempotent_and_uninstall_restores():
 @pytest.mark.req("MHQ-133")
 def test_auto_detect_targets_strands():
     assert auto_detect._adapter_targets()["strands"] == "amund.adapters.strands"
+
+
+# --- a multi-agent run's real final status -----------------------------------
+
+
+def _handoff_turn(to: str) -> list[dict[str, Any]]:
+    turn = _tool_turn()
+    turn[1]["contentBlockStart"]["start"]["toolUse"]["name"] = "handoff_to_agent"
+    turn[2]["contentBlockDelta"]["delta"]["toolUse"]["input"] = (
+        f'{{"agent_name": "{to}", "message": "go on"}}'
+    )
+    return turn
+
+
+def _agent(name: str, *turns: list[dict[str, Any]], boom: str = "") -> Agent:
+    model = _ScriptedModel(list(turns))
+    if boom:
+
+        async def stream(*_: Any, **__: Any) -> Any:
+            raise RuntimeError(boom)
+            yield  # pragma: no cover
+
+        model.stream = stream  # type: ignore[method-assign]
+    return Agent(name=name, model=model, callback_handler=None)
+
+
+def _swarm_span(spans: list[ReadableSpan]) -> ReadableSpan:
+    (span,) = [s for s in spans if s.name in ("invoke_swarm", "invoke_graph")]
+    return span
+
+
+def _limited_swarm() -> Any:
+    """Each agent hands off; the second handoff is over the limit."""
+    from strands.multiagent import Swarm
+
+    return Swarm(
+        [
+            _agent("a", _handoff_turn("b"), _text_turn("over to b")),
+            _agent("b", _handoff_turn("a"), _text_turn("over to a")),
+        ],
+        max_handoffs=2,
+        max_iterations=2,
+    )
+
+
+def test_a_swarm_that_hits_its_handoff_limit_has_a_failed_span(engine):
+    assert _limited_swarm()("go").status.value == "failed"
+    spans = _recorded(engine)
+    status = _swarm_span(spans).status
+    assert status.status_code == trace_api.StatusCode.ERROR
+    assert status.description == "Max handoffs reached: 2"
+    # Nothing else failed: this is the only sign of it.
+    assert [
+        s.name for s in spans if s.status.status_code == trace_api.StatusCode.ERROR
+    ] == ["invoke_swarm"]
+
+
+def test_a_swarm_that_runs_out_of_time_says_so(engine):
+    from strands.multiagent import Swarm
+
+    slow = _agent("a", _handoff_turn("b"), _text_turn("over to b"))
+    swarm = Swarm([slow, _agent("b", _text_turn("hi"))], execution_timeout=0.000001)
+    assert swarm("go").status.value == "failed"
+    status = _swarm_span(_recorded(engine)).status
+    assert status.status_code == trace_api.StatusCode.ERROR
+    assert "timed out" in status.description
+
+
+def test_a_swarm_stopped_by_a_failed_agent_names_the_agent(engine):
+    from strands.multiagent import Swarm
+
+    swarm = Swarm([_agent("a", boom="budget exceeded"), _agent("b")])
+    assert swarm("go").status.value == "failed"
+    status = _swarm_span(_recorded(engine)).status
+    assert status.status_code == trace_api.StatusCode.ERROR
+    assert status.description == "a: budget exceeded"
+
+
+def test_a_finished_swarm_or_graph_has_no_error(engine):
+    from strands.multiagent import GraphBuilder, Swarm
+
+    swarm = Swarm(
+        [
+            _agent("a", _handoff_turn("b"), _text_turn("over to b")),
+            _agent("b", _text_turn("done")),
+        ]
+    )
+    assert swarm("go").status.value == "completed"
+    assert not _swarm_span(_recorded(engine)).status.description
+    builder = GraphBuilder()
+    builder.add_node(_agent("a", _text_turn("done")), "a")
+    assert builder.build()("go").status.value == "completed"
+    graph = [s for s in _recorded(engine) if s.name == "invoke_graph"]
+    assert graph[0].status.status_code != trace_api.StatusCode.ERROR
+
+
+def test_on_an_app_owned_provider_only_the_amund_copy_is_marked(engine, monkeypatch):
+    app_exporter, amund_exporter = _ListExporter(), _ListExporter()
+    app_provider = TracerProvider()
+    app_provider.add_span_processor(SimpleSpanProcessor(app_exporter))
+    monkeypatch.setattr(trace_api, "get_tracer_provider", lambda: app_provider)
+    monkeypatch.setattr(engine, "exporter", amund_exporter)
+
+    assert _limited_swarm()("go").status.value == "failed"
+    app_provider.force_flush()
+
+    error = trace_api.StatusCode.ERROR
+    assert _swarm_span(app_exporter.spans).status.status_code != error
+    copy = _swarm_span(amund_exporter.spans)
+    assert copy.status.status_code == error
+    assert copy.status.description == "Max handoffs reached: 2"
+    assert av_strands._forward_errors == {}
