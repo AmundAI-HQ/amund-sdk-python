@@ -23,6 +23,10 @@ because they are released in lockstep. Expect the numbers to diverge.
   often saved the spans moments later. It now waits up to 10 seconds for an answer. Reaching Amund, retries and process
   exit keep the 4-second limit. If no answer comes, the warning and `last_export_error` in `delivery_stats()` say the spans
   may have been received.
+- **LangGraph: a run that stops at a static breakpoint (`interrupt_before` or `interrupt_after`) is recorded as
+  `ended_open`** (experimental), like one that stops on `interrupt()`. Needs a LangGraph version that reports pauses
+  (1.1.8 or later) and the automatic instrumentation; on older versions such a run still looks finished.
+- LangGraph no longer logs a callback error for the Amund handler each time a graph pauses or resumes.
 
 ## [0.13.7] — 2026-12-24
 

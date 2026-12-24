@@ -253,6 +253,27 @@ with amund.run(
 
 Outside an open trace, `link_record()` and `set_prompt()` do nothing.
 
+## Saying where a run stands (experimental)
+
+Names and behaviour may change in a later release.
+
+```python
+with amund.run("refund-agent"):
+    amund.mark_waiting("human")      # waiting inside this run
+    decision = wait_for_approval()
+```
+
+- `mark_waiting(reason)`: the open run is waiting and will continue. `reason` is `"human"`, `"external"` or
+  `"scheduled"`. Sent in the background right away. Closing the run ends the wait.
+- `mark_ended_open()`: this run ends here with its work still open, and a later run picks it up. Sent when the run
+  closes.
+- `mark_done()`: the work is finished. Usually not needed, because a run that closes is read as finished. Use it to
+  override an earlier `mark_ended_open()` or a pause an adapter recorded.
+
+They act on the open run, do nothing without one, and never raise. The LangGraph and OpenAI Agents adapters record
+`ended_open` for you when a run stops on an interrupt or a tool approval. A state you set yourself wins. Static
+LangGraph breakpoints (`interrupt_before` / `interrupt_after`) need LangGraph 1.1.8 or later.
+
 ## Reporting outcomes by record key
 
 When a business outcome lands after the run is over (a refund paid, a ticket
