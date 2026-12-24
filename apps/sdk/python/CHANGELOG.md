@@ -11,6 +11,8 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.13.6] — 2026-12-24
+
 ### Security
 
 - Redaction now also covers the error text in a failed step's status.
