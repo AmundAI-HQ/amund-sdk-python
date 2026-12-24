@@ -27,7 +27,15 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 @pytest.mark.parametrize(
     "bad_key",
-    ["mhq_test key", "mhq_test\nkey", "mhq_test\r\nkey", "mhq_\x00key", "mhq_\x7fkey"],
+    [
+        "mhq_test key",
+        "mhq_test\nkey",
+        "mhq_test\r\nkey",
+        "mhq_\x00key",
+        "mhq_\x7fkey",
+        "mhq_ab\u2022\u2022\u2022\u2022",  # copied while masked
+        "mhq_ab\u200bcd",  # zero-width space
+    ],
 )
 def test_init_with_a_malformed_key_warns_once_and_stays_off(caplog, bad_key):
     with caplog.at_level(logging.DEBUG, logger="amund"):
