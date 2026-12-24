@@ -11,6 +11,12 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Security
+
+- **The error message on a failed step is redacted before it is sent.** The span's status text was skipped, so
+  an exception that quoted an email or a key left the process as written, although the same text in the step's
+  attributes was redacted.
+
 ### Fixed
 
 - **A Strands swarm or graph that ends as failed is now recorded as failed.** Strands reports it only in the

@@ -225,6 +225,16 @@ def _redact_attr_value(value: Any, config: RedactionConfig) -> Any:
     return value
 
 
+def _redact_status(span: Any, config: RedactionConfig) -> None:
+    """An error status carries the exception's message, which can quote user data."""
+    status = getattr(span, "_status", None)
+    description = getattr(status, "description", None)
+    if description:
+        span._status = Status(  # noqa: SLF001
+            status.status_code, _redact_attr_value(description, config)
+        )
+
+
 def _redact_events(span: Any, config: RedactionConfig) -> None:
     """Redact span-event attribute strings (MHQ-133).
 
@@ -292,6 +302,7 @@ class _RedactingSpanExporter(SpanExporter):
                 }
             for span in spans:
                 _redact_events(span, config)
+                _redact_status(span, config)
         return self._inner.export(spans)
 
     def shutdown(self) -> None:

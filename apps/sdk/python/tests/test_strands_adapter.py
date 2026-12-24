@@ -397,3 +397,37 @@ def test_on_an_app_owned_provider_only_the_amund_copy_is_marked(engine, monkeypa
     assert copy.status.status_code == error
     assert copy.status.description == "Max handoffs reached: 2"
     assert av_strands._forward_errors == {}
+
+
+def test_a_failed_agent_error_is_redacted_in_every_status(engine, monkeypatch):
+    from strands.multiagent import Swarm
+
+    secret = "sk-ant-api03-" + "a1B2" * 12  # pragma: allowlist secret
+    inner = _ListExporter()
+    config = RedactionConfig.build(enabled=True)
+    engine.provider.add_span_processor(
+        SimpleSpanProcessor(_RedactingSpanExporter(inner, config))
+    )
+    Swarm([_agent("a", boom=f"no access for jo@example.com {secret}")])("go")
+    failed = [s for s in inner.spans if s.status.description]
+    assert {"invoke_swarm", "invoke_agent a", "chat"} <= {s.name for s in failed}
+    for span in inner.spans:
+        assert "jo@example.com" not in span.to_json(), span.name
+        assert secret not in span.to_json(), span.name
+
+
+def test_status_is_redacted_on_a_span_without_attributes():
+    inner = _ListExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(
+        SimpleSpanProcessor(
+            _RedactingSpanExporter(inner, RedactionConfig.build(enabled=True))
+        )
+    )
+    span = provider.get_tracer("t").start_span("step")
+    span.set_status(trace_api.Status(trace_api.StatusCode.ERROR, "bad a@example.com"))
+    span.end()
+    (out,) = inner.spans
+    assert out.status.status_code == trace_api.StatusCode.ERROR
+    assert out.status.description.startswith("bad ")
+    assert "a@example.com" not in out.status.description
