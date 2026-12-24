@@ -21,6 +21,8 @@ import json
 import logging
 from typing import TYPE_CHECKING, Any
 
+from amund._internal.redaction import redact_for_cut
+
 logger = logging.getLogger("amund")
 
 # AGE-260 (Phase 12.5 Issue 3): cap on the JSON-serialized size of any single
@@ -300,7 +302,7 @@ def _documents_with_preview(documents: Any) -> list[dict[str, Any]]:
     """``build_documents`` plus the legacy 200-char ``content_preview`` key."""
     docs = build_documents(documents)
     for d in docs:
-        d["content_preview"] = d["content"][:200]
+        d["content_preview"] = redact_for_cut(d["content"], 200)[:200]
     return docs
 
 
@@ -615,12 +617,13 @@ class AmundCallbackHandler(_LCBaseCallbackHandler):
             return {
                 "_truncated": True,
                 "_reason": "unserializable",
-                "value": str(coerced)[:1024],
+                "value": redact_for_cut(str(coerced), 1024)[:1024],
             }
 
         if len(encoded.encode("utf-8")) > _MAX_STATE_PAYLOAD_BYTES:
             # Truncate by re-encoding the str view and capping bytes.
-            preview = encoded[: _MAX_STATE_PAYLOAD_BYTES // 2]
+            keep = _MAX_STATE_PAYLOAD_BYTES // 2
+            preview = redact_for_cut(encoded, keep)[:keep]
             return {
                 "_truncated": True,
                 "_reason": "payload_too_large",
@@ -1122,7 +1125,9 @@ class AmundCallbackHandler(_LCBaseCallbackHandler):
             for doc in documents:
                 if hasattr(doc, "page_content"):
                     entry: dict[str, Any] = {
-                        "content_preview": str(doc.page_content)[:200]
+                        "content_preview": redact_for_cut(str(doc.page_content), 200)[
+                            :200
+                        ]
                     }
                     if hasattr(doc, "metadata"):
                         entry["source"] = doc.metadata.get("source", "")

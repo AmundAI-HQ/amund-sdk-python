@@ -64,6 +64,7 @@ from typing import TYPE_CHECKING, Any
 
 from amund._internal.agent_name import identity_legacy
 from amund._internal.errors import absorb_errors
+from amund._internal.redaction import redact_for_cut
 from amund.adapters._retrieval import build_documents
 from amund.adapters.langchain import AmundCallbackHandler
 from amund.spans import SpanData, SpanType
@@ -242,6 +243,9 @@ def _truncate_for_segment(content: str) -> tuple[str, bool]:
     encoded = content.encode("utf-8")
     if len(encoded) <= _SEGMENT_CONTENT_MAX_BYTES:
         return content, False
+    encoded = redact_for_cut(content, _SEGMENT_CONTENT_MAX_BYTES).encode(
+        "utf-8", errors="replace"
+    )
     cut = encoded[:_SEGMENT_CONTENT_MAX_BYTES]
     # Walk back to a valid UTF-8 boundary if we landed mid-codepoint.
     return cut.decode("utf-8", errors="ignore"), True

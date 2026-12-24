@@ -36,6 +36,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, TypeVar
 from urllib.parse import urlsplit
 
+from amund._internal.redaction import redact_for_cut
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -276,6 +278,7 @@ def _truncate(text: str) -> tuple[str, bool]:
     encoded = text.encode("utf-8", errors="replace")
     if len(encoded) <= _CONTENT_BYTE_CAP:
         return text, False
+    encoded = redact_for_cut(text, _CONTENT_BYTE_CAP).encode("utf-8", errors="replace")
     truncated = encoded[:_CONTENT_BYTE_CAP].decode("utf-8", errors="ignore")
     return truncated, True
 

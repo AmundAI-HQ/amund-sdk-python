@@ -54,6 +54,7 @@ from amund._internal.active_framework import (
 from amund._internal.agent_name import identity_legacy
 from amund._internal.errors import absorb_errors
 from amund._internal.json_default import json_default
+from amund._internal.redaction import redact_for_cut
 from amund.pricing import calculate_cost
 from amund.spans import SpanData, SpanType
 from amund.tracing import (
@@ -160,7 +161,10 @@ def _resolve_thread_id(kwargs: dict[str, Any]) -> str | None:
 
 def _cut(text: str, max_bytes: int) -> dict[str, Any]:
     """A shortened payload, flagged as such."""
-    return {"_truncated": True, "text": text[:max_bytes] + "...[truncated]"}
+    return {
+        "_truncated": True,
+        "text": redact_for_cut(text, max_bytes)[:max_bytes] + "...[truncated]",
+    }
 
 
 def _safe_json(value: Any, *, max_bytes: int = 4096) -> dict[str, Any] | None:
