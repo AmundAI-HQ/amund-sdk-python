@@ -6,12 +6,17 @@ Runs go out through the OTLP exporter. Before this, a rejected key left
 
 from __future__ import annotations
 
+import gzip
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING
 
 import pytest
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
+    ExportTraceServiceRequest,
+)
 
 import amund
 
@@ -23,13 +28,21 @@ class _Server(ThreadingHTTPServer):
     status = 200
     delay = 0.0
     hits = 0
+    spans = 0
 
 
 class _Handler(BaseHTTPRequestHandler):
     server: _Server
 
     def do_POST(self) -> None:
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if "/otlp/" in self.path:
+            request = ExportTraceServiceRequest.FromString(gzip.decompress(body))
+            self.server.spans += sum(
+                len(scope.spans)
+                for resource in request.resource_spans
+                for scope in resource.scope_spans
+            )
         # The SDK's own diagnostics post here too; count trace sends only.
         self.server.hits += "/otlp/" in self.path
         time.sleep(self.server.delay)
@@ -106,3 +119,49 @@ def test_oversized_batch_that_is_split_counts_each_span_once(server: _Server) ->
     _run()
     assert amund.flush() is False
     assert amund.delivery_stats()["spans_dropped"] == 2
+
+
+def test_waiting_spans_are_counted_as_queued(server: _Server) -> None:
+    _init(server)
+    _run()
+    assert amund.delivery_stats()["queued"] == 2
+    assert amund.flush() is True
+    assert amund.delivery_stats()["queued"] == 0
+
+
+def test_spans_lost_to_a_full_queue_are_counted(
+    server: _Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AMUND_MAX_QUEUE_SIZE", "20")
+    monkeypatch.setenv("AMUND_MAX_BATCH_SIZE", "10")
+    server.delay = 0.3
+    _init(server)
+    with amund.run("overflow-test"):
+        for _ in range(99):
+            with amund.span("step"):
+                pass
+    amund.flush()
+    stats = amund.delivery_stats()
+    assert stats["spans_dropped"] > 0
+    assert stats["last_export_error"] == "queue_full"
+    assert stats["spans_sent"] == server.spans
+    assert stats["spans_sent"] + stats["spans_dropped"] == 100
+    assert stats["queued"] == 0
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs fork")
+def test_forked_child_does_not_inherit_the_queued_count(server: _Server) -> None:
+    _init(server)
+    _run()
+    read_fd, write_fd = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        try:
+            _run()
+            os.write(write_fd, str(amund.delivery_stats()["queued"]).encode())
+        finally:
+            os._exit(0)
+    os.waitpid(pid, 0)
+    assert os.read(read_fd, 16) == b"2"
+    os.close(read_fd)
+    os.close(write_fd)

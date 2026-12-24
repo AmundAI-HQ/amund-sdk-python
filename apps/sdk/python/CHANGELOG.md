@@ -11,6 +11,12 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Spans lost because the sending queue is full are now counted.** They were discarded without a word. They now
+  show in `spans_dropped` with `last_export_error` set to `queue_full`, and log a warning. `queued` now includes
+  spans waiting to be sent. The queue holds 2,048 spans by default; set `AMUND_MAX_QUEUE_SIZE` to raise it.
+
 ## [0.13.6] — 2026-12-24
 
 ### Security

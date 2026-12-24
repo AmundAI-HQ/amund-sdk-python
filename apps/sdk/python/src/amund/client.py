@@ -364,7 +364,9 @@ class _Client:
 
     def delivery_stats(self) -> dict[str, Any]:
         """Return a snapshot of local delivery counters (amund-agile#615)."""
-        return self._transport.delivery_stats()
+        stats = self._transport.delivery_stats()
+        stats["queued"] += self._otel_engine.queued_spans()
+        return stats
 
     def flush(self, timeout_seconds: float = 30.0) -> bool:
         """Block until all queued events and in-flight batches finish exporting.
