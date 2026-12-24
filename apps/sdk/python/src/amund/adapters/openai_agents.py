@@ -435,6 +435,18 @@ def _wrap_guardrail_run(original, kind: str, input_arg: tuple[str, int]):
     return traced_guardrail_run
 
 
+def _tool_call_id(context: Any) -> str | None:
+    """Return the per-invocation tool call id from an Agents ToolContext, if present."""
+    call_id = getattr(context, "tool_call_id", None)
+    if isinstance(call_id, str) and call_id:
+        return call_id
+    tool_call = getattr(context, "tool_call", None)
+    call_id = getattr(tool_call, "call_id", None)
+    if isinstance(call_id, str) and call_id:
+        return call_id
+    return None
+
+
 def _build_av_run_hooks() -> Any:
     """Construct an Amund `RunHooks` instance lazily.
 
@@ -468,7 +480,10 @@ def _build_av_run_hooks() -> Any:
             self._current_agent = current_agent_holder
             self._user_hooks = user_hooks
             self._llm_starts: dict[int, tuple[SpanData, float, str | None]] = {}
-            self._tool_starts: dict[int, tuple[SpanData, float, Any | None]] = {}
+            self._tool_starts: dict[
+                tuple[str, Any], tuple[SpanData, float, Any | None]
+            ] = {}
+            self._ambiguous_tool_fallbacks: dict[int, int] = {}
             # The active agent span — LLM/tool spans parent here so they nest
             # under the agent that actually ran them. Starts as the root
             # (starting agent); each handoff emits a new child AGENT span and
@@ -703,7 +718,35 @@ def _build_av_run_hooks() -> Any:
                             span.input_data = _safe_json(parsed)
                     except Exception:  # noqa: BLE001
                         span.input_data = {"arguments": str(input_args)}
-                self._tool_starts[id(tool)] = (span, start_mono, input_args)
+                call_id = _tool_call_id(context)
+                if call_id is not None:
+                    self._tool_starts[("call_id", call_id)] = (
+                        span,
+                        start_mono,
+                        input_args,
+                    )
+                else:
+                    tool_id = id(tool)
+                    fallback_key = ("tool", tool_id)
+                    if tool_id in self._ambiguous_tool_fallbacks:
+                        self._ambiguous_tool_fallbacks[tool_id] += 1
+                    elif fallback_key in self._tool_starts:
+                        # Two overlapping calls to the same tool without a
+                        # tool_call_id cannot be paired reliably; drop both
+                        # rather than recording a mismatched start/end pair.
+                        self._tool_starts.pop(fallback_key, None)
+                        self._ambiguous_tool_fallbacks[tool_id] = 2
+                        logger.debug(
+                            "amund: overlapping openai-agents tool calls without "
+                            "tool_call_id for %s — skipping ambiguous spans",
+                            tool_name,
+                        )
+                    else:
+                        self._tool_starts[fallback_key] = (
+                            span,
+                            start_mono,
+                            input_args,
+                        )
             except Exception as exc:  # noqa: BLE001
                 logger.debug("amund: on_tool_start swallowed: %s", exc)
             await self._maybe_call_user("on_tool_start", context, agent, tool)
@@ -712,8 +755,20 @@ def _build_av_run_hooks() -> Any:
             self, context: Any, agent: Any, tool: Any, result: Any
         ) -> None:
             try:
-                key = id(tool)
-                started = self._tool_starts.pop(key, None)
+                call_id = _tool_call_id(context)
+                if call_id is not None:
+                    started = self._tool_starts.pop(("call_id", call_id), None)
+                else:
+                    tool_id = id(tool)
+                    remaining = self._ambiguous_tool_fallbacks.get(tool_id)
+                    if remaining is not None:
+                        if remaining <= 1:
+                            del self._ambiguous_tool_fallbacks[tool_id]
+                        else:
+                            self._ambiguous_tool_fallbacks[tool_id] = remaining - 1
+                        started = None
+                    else:
+                        started = self._tool_starts.pop(("tool", tool_id), None)
                 if started is None:
                     return
                 span, start_mono, _input = started
