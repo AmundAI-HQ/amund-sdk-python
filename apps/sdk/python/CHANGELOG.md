@@ -11,6 +11,8 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.13.8] — 2026-12-24
+
 ### Security
 
 - Redaction now removes everything under a secret-named key such as `credentials` when the JSON was shortened or sits
