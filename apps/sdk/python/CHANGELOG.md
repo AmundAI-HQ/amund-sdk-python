@@ -11,6 +11,8 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.13.2] — 2026-12-23
+
 ### Security
 
 - Redaction runs before a long value is shortened, covers more key formats, and
