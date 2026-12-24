@@ -91,6 +91,14 @@ def _record_kwargs(agent_id: str, run_data: dict[str, Any]) -> dict[str, Any]:
     return kwargs
 
 
+# Connecting plus retries. Short, so a script exits quickly when the API is
+# unreachable (offshore QA 2026-11-12: a 0.4s script took ~17s to exit at 10s).
+_SEND_TIMEOUT_SECONDS = 4.0
+# Waiting for the answer once connected. Longer, because a busy API still saves
+# spans it is slow to answer for. Not used at exit.
+_ANSWER_TIMEOUT_SECONDS = 10.0
+
+
 class _Client:
     """Private SDK client. Backs the `amund.*` module-level singleton.
 
@@ -177,16 +185,8 @@ class _Client:
             max_queue_size=_env.get_max_queue_size(),
             max_export_batch_size=_env.get_max_batch_size(),
             max_field_bytes=_env.get_max_field_bytes(),
-            # 10s (not the exporter's un-overridden 30s ceiling): a genuine
-            # network blip still gets several retries with backoff (see
-            # opentelemetry.exporter.otlp.proto.http._is_retryable — 408 and
-            # 5xx are retried, exponential backoff with jitter, no
-            # Retry-After honored in the installed version); a fully dead
-            # endpoint fails within a bounded, real-shutdown-friendly window
-            # instead of the library's full 30s ceiling.
-            # Shortened 10s -> 4s (offshore QA 2026-11-12: a 0.4s script took
-            # ~17s to exit with the API unreachable).
-            timeout=4.0,
+            timeout=_SEND_TIMEOUT_SECONDS,
+            answer_timeout=_ANSWER_TIMEOUT_SECONDS,
             redaction_config=self._redaction_config,
             delivery=self._transport,
         )
