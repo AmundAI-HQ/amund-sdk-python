@@ -600,6 +600,8 @@ __all__ = [
 
 #: Longest secret that is still recognised when it starts just before a cut.
 _CUT_SLACK = 4096
+#: How far past the first window to look when redaction shrinks the text.
+_CUT_MAX_GROWTH = 4
 
 
 def redact_for_cut(text: str, limit: int) -> str:
@@ -607,18 +609,24 @@ def redact_for_cut(text: str, limit: int) -> str:
 
     The exporter redacts what is sent, but by then a secret split by the cut no
     longer matches its pattern. Call this only when shortening, right before the
-    slice: it looks at the kept part plus ``_CUT_SLACK`` characters, so a huge
-    payload costs no more than a small one.
+    slice: it looks at the kept part plus ``_CUT_SLACK`` characters, and further
+    (up to ``_CUT_MAX_GROWTH`` times that) only when redaction leaves less than
+    ``limit``, so the cost does not grow with the payload.
     """
     from amund import tracing  # noqa: PLC0415 - tracing imports this module
 
     config = tracing._redaction_config  # noqa: SLF001
     if not (config.enabled or config.extra_patterns):
         return text
-    window = text[: limit + _CUT_SLACK]
-    out = config.redact_string(window)
-    if len(window) == len(text):
-        return out
-    # The window's own tail may hold half a secret. Redaction can shift it left,
-    # so drop it rather than rely on the caller's limit.
-    return out[: max(len(out) - _CUT_SLACK, 0)]
+    size = limit + _CUT_SLACK
+    max_size = size * _CUT_MAX_GROWTH
+    while True:
+        out = config.redact_string(text[:size])
+        if size >= len(text):
+            return out
+        # The window's own tail may hold half a secret. Redaction can shift it
+        # left, so drop it rather than rely on the caller's limit.
+        out = out[: max(len(out) - _CUT_SLACK, 0)]
+        if len(out) >= limit or size >= max_size:
+            return out
+        size *= 2

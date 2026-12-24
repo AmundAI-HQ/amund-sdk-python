@@ -11,6 +11,13 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.13.3] — 2026-12-24
+
+### Fixed
+
+- A long value that also holds a large secret keeps its text. In 0.13.2 the text after the secret was
+  shortened too much, sometimes to nothing (amund-agile#653).
+
 ## [0.13.2] — 2026-12-23
 
 ### Security
