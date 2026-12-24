@@ -44,16 +44,31 @@ _SECRET_ASSIGNMENT_KEYS = (
     r"password|passwd|pwd|client[-_]?secret|secret[-_]?key|"
     r"private[-_]?key|access[-_]?key|api[-_]?key|auth[-_]?token|"
     r"access[-_]?token|refresh[-_]?token|id[-_]?token|session[-_]?token|"
-    r"authorization|credentials?"
+    r"authorization|credentials?|"
+    # A key named exactly `token`, only when its value looks like a credential:
+    # 16+ characters, no spaces, with a digit. Log-prob entries use the same key
+    # for words (`"token": "Hello"`), and token counts are numbers.
+    r"(?<=[\"'])token(?=\\*[\"']\s*:\s*\\*[\"'](?=[^\s\"'\\]*\d)[A-Za-z0-9._~+/=-]{16})"
 )
 _SECRET_KEY_RE = re.compile(
     r"(?:" + _SECRET_ASSIGNMENT_KEYS + r")$",
     re.IGNORECASE,
 )
+_TOKEN_VALUE_RE = re.compile(r"(?=\S*\d)[A-Za-z0-9._~+/=-]{16}")
+
+
+def _is_secret_entry(key: str, value: Any) -> bool:
+    """True when a dict entry holds a secret, judged as the text pattern does."""
+    if key.lower() == "token":
+        return isinstance(value, str) and bool(_TOKEN_VALUE_RE.match(value))
+    return bool(_SECRET_KEY_RE.search(key))
+
+
 #: A secret-named JSON key whose value is an object or list.
 SECRET_CONTAINER_RE = re.compile(
-    r"(?:" + _SECRET_ASSIGNMENT_KEYS + r")\"\s*:\s*[\[{]", re.IGNORECASE
+    r"(?:" + _SECRET_ASSIGNMENT_KEYS + r")(?P<quote>\\*\")\s*:\s*[\[{]", re.IGNORECASE
 )
+_JSON_TOKEN_RE = re.compile(r"\\*\"|[\[\]{}]")
 
 _PATTERN_SOURCES: dict[str, str] = {
     "api_key_prefixed": (
@@ -143,10 +158,11 @@ _PATTERN_SOURCES: dict[str, str] = {
         # JSON / dict). Group 1 captures `<key><quote><sep><ws>` and group 2
         # captures the quote delimiter (`"`, `\"`, `\\\"`, `'`). The replacer keeps
         # group 1 and wraps `[REDACTED:secret]` in group 2 so JSON stays valid.
+        # `\2[^"]*$` is a value that was cut before its closing quote.
         r"((?:(?:" + _SECRET_ASSIGNMENT_KEYS + r")|\bsecret(?=(?:\\*\"|')\s*=))"
         r"(\\*\"|')\s*[=:]\s*)"
         r"(?:bearer\s+)?"
-        r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|\2[^\"]*?(?<!\\)\2|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
+        r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|\2[^\"]*?(?<!\\)\2|\2[^\"]*$|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
         r"|"
         # Branch 2: unquoted key (`password=hunter2`, `client_secret: abcd1234`,
         # `authorization: Bearer ...`). Bare `secret` requires `=`, because with
@@ -444,11 +460,7 @@ class RedactionConfig:
             )
             out: dict[Any, Any] = {}
             for k, v in value.items():
-                if (
-                    redact_secret_keys
-                    and isinstance(k, str)
-                    and _SECRET_KEY_RE.search(k)
-                ):
+                if redact_secret_keys and isinstance(k, str) and _is_secret_entry(k, v):
                     out[k] = self._redact_secret_value(v, _depth=_depth + 1)
                 else:
                     out[k] = self.redact_value(v, _depth=_depth + 1)
@@ -500,6 +512,7 @@ def redact_string(s: str, config: RedactionConfig) -> str:
             elif key == "aadhaar_in":
                 shielded = compiled.sub(_aadhaar_sub, shielded)
             elif key == "secret_assignment":
+                shielded = _redact_secret_containers(shielded, replacement)
                 shielded = compiled.sub(_secret_assignment_sub, shielded)
             else:
                 shielded = compiled.sub(replacement, shielded)
@@ -568,6 +581,35 @@ def _aadhaar_sub(match: re.Match[str]) -> str:
     if _verhoeff_valid(digits):
         return _REPLACEMENTS["aadhaar_in"]
     return raw
+
+
+def _redact_secret_containers(s: str, replacement: str) -> str:
+    """Replace an object or list under a secret-named JSON key, as a whole.
+
+    ``secret_assignment`` would take only its opening bracket and leave the
+    contents. Works on text, so it also covers JSON that was shortened (no
+    closing bracket: everything to the end goes) and JSON inside a JSON string.
+    """
+    out: list[str] = []
+    pos = 0
+    while match := SECRET_CONTAINER_RE.search(s, pos):
+        # Backslashes before a quote at this nesting level: 0, 1, 3, ...
+        level = len(match["quote"]) - 1
+        depth, in_string, end = 1, False, len(s)
+        for token in _JSON_TOKEN_RE.finditer(s, match.end()):
+            text = token[0]
+            if text[-1] == '"':
+                if (len(text) - 1) % (2 * level + 2) == level:
+                    in_string = not in_string
+            elif not in_string:
+                depth += 1 if text in "[{" else -1
+                if depth == 0:
+                    end = token.end()
+                    break
+        quote = match["quote"]
+        out += [s[pos : match.end() - 1], quote, replacement, quote]
+        pos = end
+    return "".join([*out, s[pos:]])
 
 
 def _secret_assignment_sub(match: re.Match[str]) -> str:

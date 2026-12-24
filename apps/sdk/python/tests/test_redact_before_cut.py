@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -148,3 +149,79 @@ NEW_FORMATS = {
 def test_key_format_is_redacted(name):
     text, expected = NEW_FORMATS[name]
     assert RedactionConfig.build().redact_string(text) == expected
+
+
+# amund-agile#648: the same cases run against the TypeScript SDK and the server.
+REDACT = replace(
+    RedactionConfig.build(), enabled_patterns=frozenset({"secret_assignment"})
+).redact_string
+TOKEN = "f4k3" * 6  # fabricated
+CONTENTS = "sess-value-1"
+_SECRET = "[REDACTED:secret]"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # Shortened: no closing bracket, so everything after the key goes.
+        (
+            f'{{"a": 1, "credentials": {{"user": "{CONTENTS}", "x": ["{CONTENTS}',
+            f'{{"a": 1, "credentials": "{_SECRET}"',
+        ),
+        # Whole: only the container goes. Brackets inside strings do not count.
+        (
+            f'x {{"credentials": {{"u": "}}]\\"}}", "v": "{CONTENTS}"}}, "n": 1}}',
+            f'x {{"credentials": "{_SECRET}", "n": 1}}',
+        ),
+        (
+            f'x {{"api_keys": 2, "auth_token": ["{CONTENTS}", {{"b": []}}], "n": 1}}',
+            f'x {{"api_keys": 2, "auth_token": "{_SECRET}", "n": 1}}',
+        ),
+        # JSON inside a JSON string.
+        (
+            f'{{"body": "{{\\"credentials\\": '
+            f'{{\\"u\\": \\"}}{CONTENTS}\\"}}, \\"n\\": 1}}"}}',
+            f'{{"body": "{{\\"credentials\\": \\"{_SECRET}\\", \\"n\\": 1}}"}}',
+        ),
+        # A value cut before its closing quote.
+        (f'{{"password": "two words {CONTENTS}', f'{{"password": "{_SECRET}"'),
+        # A field named only "token".
+        (f'{{"token": "{TOKEN}"}}', f'{{"token": "{_SECRET}"}}'),
+        (f'{{"token": "{TOKEN}', f'{{"token": "{_SECRET}"'),
+        (f'{{\\"token\\": \\"{TOKEN}\\"}}', f'{{\\"token\\": \\"{_SECRET}\\"}}'),
+    ],
+)
+def test_secret_json_values_do_not_survive(text, expected):
+    assert REDACT(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"token": "Hello", "logprob": -0.1, "bytes": [72]}',
+        '{"token": " internationalization"}',
+        '{"token": "internationalization"}',
+        '{"token": 1234567890123456, "max_tokens": 4096}',
+        '{"next_token": "' + TOKEN + '", "tokens": {"input": 5}}',
+    ],
+)
+def test_ordinary_token_fields_are_kept(text):
+    assert REDACT(text) == text
+
+
+def test_token_key_in_a_structured_value():
+    value = {"token": TOKEN, "logprobs": [{"token": "Hello"}], "usage": {"token": 5}}
+    assert RedactionConfig.build().redact_value(value) == {**value, "token": _SECRET}
+
+
+def test_contents_under_a_secret_key_do_not_survive_a_cut():
+    raw = json.dumps({"credentials": {"user": CONTENTS}, "text": "x" * 5000})
+    out = cap_bytes(raw, 1000)
+    assert CONTENTS not in out
+    assert "xxxx" in out
+    late = json.dumps(
+        {"text": "x" * 900, "credentials": {"u": CONTENTS, "p": "y" * 5000}}
+    )
+    assert CONTENTS not in _redact_attr_value(
+        cap_bytes(late, 1000), RedactionConfig.build()
+    )
