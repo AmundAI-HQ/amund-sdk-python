@@ -11,6 +11,17 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A slow answer from the server no longer loses spans.** A batch that took more than 4 seconds to be answered was
+  dropped and counted in `spans_dropped`, although the server had usually stored it. The SDK now waits up to 10
+  seconds for the answer. It does not send the batch twice, connecting still times out after 4 seconds, and batches
+  left at process exit share one 10-second wait.
+- **LangGraph: a run that stops at a static breakpoint (`interrupt_before` or `interrupt_after`) is recorded as
+  `ended_open`** (experimental), like one that stops on `interrupt()`. Needs a LangGraph version that reports pauses
+  (1.1.8 or later) and the automatic instrumentation; on older versions such a run still looks finished.
+- LangGraph no longer logs a callback error for the Amund handler each time a graph pauses or resumes.
+
 ### Security
 
 - Redaction now removes everything under a secret-named key such as `credentials` when the JSON was shortened or sits

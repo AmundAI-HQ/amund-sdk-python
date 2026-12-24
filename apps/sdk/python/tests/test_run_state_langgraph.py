@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from importlib.metadata import version
 from typing import Any, TypedDict
 
 import pytest
@@ -217,3 +218,70 @@ def test_concurrent_graphs_are_isolated(wire):
         "None",
         "ended_open",
     ]
+
+
+# Static breakpoints: no node raises, so only LangGraph's own pause event tells.
+
+_needs_graph_events = pytest.mark.skipif(
+    tuple(int(p) for p in version("langgraph").split(".")[:2]) < (1, 2)
+    and version("langgraph") not in ("1.1.8", "1.1.9", "1.1.10"),
+    reason="LangGraph reports graph pauses to our handler from 1.1.8",
+)
+
+
+def _stop(where: str) -> dict[str, Any]:
+    return {f"interrupt_{where}": ["n"]}
+
+
+@pytest.mark.req("EVAL-SETTLE-09")
+@_needs_graph_events
+@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize("how", ["invoke", "stream", "ainvoke"])
+@pytest.mark.parametrize("where", ["before", "after"])
+def test_static_breakpoint_ends_the_run_open(wire, where, how, explicit):
+    graph = _graph(lambda _s: {"x": "1"})
+    cfg = _cfg()
+    if explicit:
+        cfg["callbacks"] = [lga.LangGraphCallbackHandler("mine")]
+    if how == "invoke":
+        graph.invoke({"x": ""}, cfg, **_stop(where))
+    elif how == "stream":
+        list(graph.stream({"x": ""}, cfg, **_stop(where)))
+    else:
+        asyncio.run(graph.ainvoke({"x": ""}, cfg, **_stop(where)))
+    wire.flush()
+    assert wire.root().attrs[STATE] == "ended_open"
+    assert not any(s.failed for s in wire.spans)
+
+    wire.spans.clear()
+    assert graph.invoke(None, cfg) == {"x": "1"}
+    wire.flush()
+    assert STATE not in wire.root().attrs
+
+
+@pytest.mark.req("EVAL-SETTLE-09")
+@_needs_graph_events
+@pytest.mark.parametrize("nested", [False, True])
+def test_static_breakpoint_resumed_inside_the_same_run_is_not_left_open(wire, nested):
+    graph = _graph(lambda _s: {"x": "1"})
+
+    def work(_s: _S) -> _S:
+        graph.invoke({"x": ""}, _cfg("inner"), **_stop("before"))
+        return graph.invoke(None, _cfg("inner"))
+
+    with amund.run("outer"):
+        if nested:
+            _graph(work).invoke({"x": ""}, _cfg())
+        else:
+            work({})
+    wire.flush()
+    assert STATE not in wire.root().attrs
+
+
+@pytest.mark.req("EVAL-SETTLE-09")
+@_needs_graph_events
+def test_graph_pause_events_do_not_log_callback_errors(wire, caplog):
+    graph = _graph(_ask)
+    graph.invoke({"x": ""}, _cfg())
+    graph.invoke(Command(resume="yes"), _cfg())
+    assert "LangGraphCallbackHandler" not in caplog.text

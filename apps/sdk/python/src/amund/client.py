@@ -185,7 +185,8 @@ class _Client:
             # endpoint fails within a bounded, real-shutdown-friendly window
             # instead of the library's full 30s ceiling.
             # Shortened 10s -> 4s (offshore QA 2026-11-12: a 0.4s script took
-            # ~17s to exit with the API unreachable).
+            # ~17s to exit with the API unreachable). A server that accepted the
+            # batch gets longer to answer: see _SLOW_SERVER_TIMEOUT_SECONDS.
             timeout=4.0,
             redaction_config=self._redaction_config,
             delivery=self._transport,

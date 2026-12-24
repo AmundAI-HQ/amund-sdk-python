@@ -104,6 +104,8 @@ _SUMMARIZATION_NODE_PATTERN = re.compile(r"^(summarize|consolidate)", re.IGNOREC
 _AV_DEDUP_ATTR = "av_lg_memory_dedup"  # dict[(bucket, store, op_type), float]
 _AV_SUMMARIZATION_STACK_ATTR = "av_lg_summarization_stack"  # list[str] of node names
 _AV_REMEDIATION_PENDING_ATTR = "av_lg_remediation_pending"  # dict | None
+# run_id of a graph -> True if LangGraph said it paused, False if it resumed.
+_GRAPH_PAUSED_ATTR = "av_lg_graph_paused"  # dict[str, bool]
 
 # Patched-method storage for uninstall() restoration. Keys are dotted names
 # like "BaseCheckpointSaver.put" so the matrix is self-documenting.
@@ -737,6 +739,40 @@ class LangGraphCallbackHandler(AmundCallbackHandler):
             thread = self._run_threads.get(str(run_id))
             state.open_pauses.add((self._framework_name, thread))
 
+    # LangGraph 1.1.8+ reports graph pauses and resumes itself.
+    # This is the only signal for a static breakpoint (``interrupt_before`` /
+    # ``interrupt_after``), which stops the graph without a node raising anything.
+    # LangGraph calls a manager of its own, to which ``install()`` attaches a
+    # fresh handler, so the event is kept on the trace for the handler that owns
+    # the graph's run. ``on_chain_end`` always follows it.
+
+    def on_interrupt(self, event: Any) -> None:
+        self._note_graph_event(event, paused=True)
+
+    def on_resume(self, event: Any) -> None:
+        self._note_graph_event(event, paused=False)
+
+    def _note_graph_event(self, event: Any, *, paused: bool) -> None:
+        try:
+            state = get_active_trace()
+            if state is not None:
+                _state_attr(state, _GRAPH_PAUSED_ATTR, dict)[str(event.run_id)] = paused
+        except Exception as exc:  # noqa: BLE001 — non-invasive
+            logger.debug("amund: LangGraph pause event swallowed: %s", exc)
+
+    def _settle_graph_event(self, run_id: UUID) -> None:
+        """Turn a graph's last pause/resume event into the run's open pauses."""
+        state = get_active_trace() or getattr(self._run_context, "_state", None)
+        events = getattr(state, _GRAPH_PAUSED_ATTR, None)
+        paused = events.pop(str(run_id), None) if events else None
+        if state is None or paused is None:
+            return
+        pause = (self._framework_name, self._run_threads.get(str(run_id)))
+        if paused:
+            state.open_pauses.add(pause)
+        else:
+            state.open_pauses.discard(pause)
+
     def _root_native_name(  # type: ignore[override]
         self, serialized: dict[str, Any] | None, kwargs: dict[str, Any]
     ) -> str | None:
@@ -956,6 +992,11 @@ class LangGraphCallbackHandler(AmundCallbackHandler):
             self._maybe_pop_summarization_stack(run_id)
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: summarization-stack pop swallowed: %s", exc)
+        # Before the parent's handling, which may close the trace.
+        try:
+            self._settle_graph_event(run_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("amund: LangGraph pause note swallowed: %s", exc)
         self._run_threads.pop(str(run_id), None)
         super().on_chain_end(outputs, run_id=run_id, **kwargs)
 

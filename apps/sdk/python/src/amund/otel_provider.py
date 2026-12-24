@@ -354,6 +354,13 @@ _RATE_LIMIT_MAX_SLEEP_SECONDS = 10.0
 _RATE_LIMIT_RETRY_BUDGET_SECONDS = 30.0
 
 
+# How long to wait for a server that took the batch but has not answered yet.
+# Giving up earlier drops the batch and counts it as lost, although the server has
+# usually stored it. Longer than the connect timeout on purpose: an unreachable
+# endpoint must still fail fast, because it holds up process exit.
+_SLOW_SERVER_TIMEOUT_SECONDS = 10.0
+
+
 def _parse_retry_after(raw: Any) -> float | None:
     """Seconds to wait from a ``Retry-After`` header, or None.
 
@@ -406,8 +413,24 @@ class _StatusRecordingSession(requests.Session):
     def __init__(self, state: threading.local) -> None:
         super().__init__()
         self._amund_attempt_state = state
+        # Set at shutdown: waits past the stock timeout must end by then.
+        self._amund_slow_deadline: float | None = None
+
+    def amund_begin_shutdown(self) -> None:
+        """Share one slow-server wait between all the batches left at exit."""
+        self._amund_slow_deadline = time.monotonic() + _SLOW_SERVER_TIMEOUT_SECONDS
+
+    def _amund_timeout(self, timeout: Any) -> Any:
+        """Split the stock timeout into (connect, read) with a longer read."""
+        if not isinstance(timeout, (int, float)):
+            return timeout  # unset, or already split
+        slow = _SLOW_SERVER_TIMEOUT_SECONDS
+        if self._amund_slow_deadline is not None:
+            slow = min(slow, self._amund_slow_deadline - time.monotonic())
+        return (timeout, max(timeout, slow))
 
     def request(self, method: Any, url: Any, *args: Any, **kwargs: Any) -> Any:
+        kwargs["timeout"] = self._amund_timeout(kwargs.get("timeout"))
         state = self._amund_attempt_state
         state.attempts = getattr(state, "attempts", 0) + 1
         state.status = None
@@ -736,6 +759,7 @@ class _OtelEngine:
         self.max_field_bytes: int = DEFAULT_MAX_FIELD_BYTES
         self._atexit_registered = False
         self._background_flush: threading.Thread | None = None
+        self._session: _StatusRecordingSession | None = None
 
     def configure(
         self,
@@ -757,6 +781,8 @@ class _OtelEngine:
         the previous provider cleanly first."""
         with self._lock:
             if self.provider is not None:
+                if self._session is not None:
+                    self._session.amund_begin_shutdown()
                 try:
                     self.provider.shutdown()
                 except Exception as exc:  # noqa: BLE001
@@ -810,6 +836,7 @@ class _OtelEngine:
             )
 
             self.exporter = exporter
+            self._session = otlp_exporter._amund_session
             self.recorder = _RecordingSpanExporter() if capture_for_tests else None
             self.processor = _QueueCountingSpanProcessor(
                 exporter,
@@ -838,6 +865,8 @@ class _OtelEngine:
     def shutdown(self) -> None:
         with self._lock:
             if self.provider is not None:
+                if self._session is not None:
+                    self._session.amund_begin_shutdown()
                 try:
                     self.provider.shutdown()
                 except Exception as exc:  # noqa: BLE001
