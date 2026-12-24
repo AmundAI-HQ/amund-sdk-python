@@ -187,6 +187,7 @@ class _Client:
             # ~17s to exit with the API unreachable).
             timeout=4.0,
             redaction_config=self._redaction_config,
+            delivery=self._transport,
         )
         logger.debug(
             "amund: client initialized endpoint=%s source=%s git_revision=%s",
@@ -367,10 +368,15 @@ class _Client:
         """Block until all queued events and in-flight batches finish exporting.
 
         Returns True iff everything queued before the call was delivered cleanly.
+        A drop that happened before the call is in ``delivery_stats()`` only.
         """
+        # The OTel force_flush() reports that it finished, not that the server
+        # accepted the spans, so compare the drop counter as well.
+        drops_before = self._transport.delivery_stats()["spans_dropped"]
         t_ok = self._transport.flush(timeout_seconds=timeout_seconds)
         o_ok = self._otel_engine.flush(timeout_seconds=timeout_seconds)
-        return bool(t_ok and o_ok)
+        drops_after = self._transport.delivery_stats()["spans_dropped"]
+        return bool(t_ok and o_ok and drops_after == drops_before)
 
     def shutdown(self) -> None:
         """Flush and stop the background transport thread + OTel provider."""

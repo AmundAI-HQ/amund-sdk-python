@@ -11,6 +11,13 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`flush()` and `delivery_stats()` now cover traces.** Runs are sent by a separate exporter that neither
+  one looked at, so a rejected key left `flush()` returning `True` and every counter at zero. Sent, dropped and
+  in-flight spans are now counted, `last_export_error` says why (for example `HTTP 401`), and `flush()` returns
+  `False` when a trace was not delivered.
+
 ## [0.13.4] — 2026-12-24
 
 ### Fixed

@@ -65,7 +65,7 @@ import threading
 import time
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import requests
 from opentelemetry.exporter.otlp.proto.http import Compression
@@ -100,6 +100,9 @@ from amund._internal.redaction import (
 )
 from amund._internal.span_ids import otel_span_id_for
 from amund._version import __version__
+
+if TYPE_CHECKING:
+    from amund.transport import BatchTransport
 
 logger = logging.getLogger("amund")
 
@@ -434,7 +437,11 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
     retries 429 itself within its timeout, this adds a bounded second layer.
     """
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(
+        self, *args: Any, delivery: BatchTransport | None = None, **kwargs: Any
+    ) -> None:
+        # Holds the counters behind amund.delivery_stats() and flush().
+        self._delivery = delivery
         # Thread-local: force_flush() can drive an export concurrently with the
         # BatchSpanProcessor's own worker, and two exports must not read each
         # other's status.
@@ -460,6 +467,16 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
         return not getattr(self, "_shutdown", False)
 
     def export(self, spans):  # noqa: ANN001 - Sequence[ReadableSpan]
+        delivery = self._delivery
+        if delivery is None:
+            return self._export_batch(spans)
+        delivery.record_trace_in_flight(len(spans))
+        try:
+            return self._export_batch(spans)
+        finally:
+            delivery.record_trace_in_flight(-len(spans))
+
+    def _export_batch(self, spans):  # noqa: ANN001 - Sequence[ReadableSpan]
         state = self._attempt_state
         deadline = time.monotonic() + _RATE_LIMIT_RETRY_BUDGET_SECONDS
 
@@ -477,6 +494,8 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
                 result = SpanExportResult.FAILURE
                 break
             if result is SpanExportResult.SUCCESS:
+                if self._delivery is not None:
+                    self._delivery._record_delivery_sent(len(spans))
                 return result
 
             if getattr(state, "status", None) == 413 and len(spans) > 1:
@@ -485,7 +504,10 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
                 # needed) so one large batch does not cost every span in it.
                 # The halves count their own drops.
                 middle = len(spans) // 2
-                halves = [self.export(spans[:middle]), self.export(spans[middle:])]
+                halves = [
+                    self._export_batch(spans[:middle]),
+                    self._export_batch(spans[middle:]),
+                ]
                 if all(r is SpanExportResult.SUCCESS for r in halves):
                     return SpanExportResult.SUCCESS
                 return SpanExportResult.FAILURE
@@ -526,19 +548,18 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
             if not self._wait_before_retry(delay):
                 break
 
+        status = getattr(state, "status", None)
+        reason = _drop_reason(status, getattr(state, "attempts", 0))
+        if self._delivery is not None:
+            self._delivery._record_delivery_drop(
+                len(spans), f"HTTP {status}" if status else f"no response ({reason})"
+            )
         if self._generation != _exporter_generation:
             return result  # abandoned by reset_for_testing()
         try:
             from amund._internal import diagnostics  # noqa: PLC0415
 
-            diagnostics.record_drop(
-                _drop_reason(
-                    getattr(state, "status", None), getattr(state, "attempts", 0)
-                ),
-                "span",
-                len(spans),
-                status=getattr(state, "status", None),
-            )
+            diagnostics.record_drop(reason, "span", len(spans), status=status)
         except Exception:  # noqa: BLE001 — counting must never break export
             logger.debug("amund: export-drop accounting failed", exc_info=True)
         return result
@@ -627,6 +648,7 @@ class _OtelEngine:
         timeout: float,
         redaction_config: RedactionConfig | None,
         capture_for_tests: bool = False,
+        delivery: BatchTransport | None = None,
     ) -> None:
         """(Re)build the provider. Mirrors ``_Client.__init__`` semantics:
         calling this again (e.g. a second ``amund.init()``) tears down
@@ -679,6 +701,7 @@ class _OtelEngine:
                 headers={"Authorization": f"Bearer {api_key}"},
                 compression=Compression.Gzip,
                 timeout=timeout,
+                delivery=delivery,
             )
             exporter: SpanExporter = _RedactingSpanExporter(
                 otlp_exporter, redaction_config
