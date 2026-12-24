@@ -11,6 +11,8 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.13.4] — 2026-12-24
+
 ### Fixed
 
 - **An API key with a hidden or masked character is reported at start-up.** A key copied while masked
