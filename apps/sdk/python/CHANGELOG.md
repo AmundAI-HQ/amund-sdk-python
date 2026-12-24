@@ -11,6 +11,12 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Fixed
+
+- **An API key with a hidden or masked character is reported at start-up.** A key copied while masked
+  (`mhq_ab••••`), or with a zero-width space in it, crashed the sending thread. The SDK now logs one warning,
+  without the key, and stays off, as it already did for a space or line break.
+
 ## [0.13.3] — 2026-12-24
 
 ### Fixed
