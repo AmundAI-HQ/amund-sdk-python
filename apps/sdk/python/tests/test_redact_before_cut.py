@@ -62,8 +62,46 @@ def test_langchain_preview_does_not_keep_half_a_secret():
 def test_redaction_that_shortens_text_does_not_pull_in_a_split_secret():
     # Early matches shrink the text, moving the end of the window into the result.
     text = ("someone.with.a.long.name@example.com " * 400)[:5000]
-    text = text + "x" * (4096 + 4096 - len(text) - 20) + " " + FAKE_VALUE + "z" * 5000
+    text = text + "x" * (4096 + 4096 - len(text) - 20) + " " + FAKE_VALUE + " z" * 2500
     assert FAKE_VALUE[:6] not in redact_for_cut(text, 4096)
+
+
+def _private_key(chars: int) -> str:
+    label = "PRIVATE" + " KEY-----"
+    return f"-----BEGIN {label}\n" + "aB3/" * (chars // 4) + f"\n-----END {label}"
+
+
+@pytest.mark.parametrize("limit", [2048, 4096])
+@pytest.mark.parametrize(
+    "secrets",
+    [[_private_key(3200)], [_private_key(3200)] * 2, [FAKE_VALUE] * 250],
+    ids=["long key", "two long keys", "many keys"],
+)
+def test_redaction_that_shortens_text_still_fills_the_limit(limit, secrets):
+    text = "start " + " ".join(secrets) + " prose" * 5000
+    out = redact_for_cut(text, limit)
+    assert out.startswith("start [REDACTED:")
+    assert len(out) >= limit
+    assert "aB3/" not in out
+    assert FAKE_VALUE[:6] not in out
+
+
+@pytest.mark.parametrize("shift", range(0, 45, 4))
+def test_no_part_of_a_secret_survives_wherever_the_window_ends(shift):
+    # Far more secrets than the widest window holds, so every window ends in one.
+    out = redact_for_cut("x" * shift + " " + (FAKE_VALUE + " ") * 3000, 4096)
+    assert "[REDACTED:" in out
+    assert FAKE_VALUE[:4] not in out
+
+
+def test_the_text_scanned_stays_bounded(monkeypatch):
+    seen = []
+    config = tracing._redaction_config
+    monkeypatch.setattr(
+        type(config), "redact_string", lambda self, s: seen.append(len(s)) or ""
+    )
+    redact_for_cut("x" * 5_000_000, 4096)
+    assert sum(seen) <= 8 * 8192
 
 
 def test_disabled_redaction_leaves_text_alone():
