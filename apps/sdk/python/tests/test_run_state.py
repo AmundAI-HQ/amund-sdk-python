@@ -121,6 +121,28 @@ def test_waiting_is_sent_while_the_run_is_open(wire):
 
 
 @pytest.mark.req("EVAL-SETTLE-03")
+def test_waiting_carries_the_trace_fields(wire):
+    """The server keeps thread, user and process from the first batch only."""
+    with amund.run(
+        "agent", thread_id="t-1", user_id="u-1", user_metadata={"plan": "pro"}
+    ):
+        amund.set_process_id("p-1")
+        amund.link_record("order", "o-1")
+        amund.set_prompt("greeting", 2)
+        amund.set_outcome(success=True)
+        amund.mark_waiting("human")
+        _wait_for_spans(wire, 1)
+        attrs = dict(wire.spans[0].attrs)
+    assert attrs["amund.thread_id"] == "t-1"
+    assert attrs["amund.user_id"] == "u-1"
+    assert attrs["amund.user_metadata"] == '{"plan": "pro"}'
+    assert attrs["amund.process_id"] == "p-1"
+    # These belong to the root: the name, the outcome, records and prompts.
+    left_out = ("amund.agent", "amund.framework", "amund.outcome", "amund.record_key")
+    assert not [k for k in attrs if k.startswith((*left_out, "amund.prompt"))]
+
+
+@pytest.mark.req("EVAL-SETTLE-03")
 def test_run_that_finishes_after_waiting_reports_open(wire):
     """The server keeps the last state, so silence would hold a finished run."""
     with amund.run("agent"):

@@ -646,31 +646,26 @@ def root_error_message(exc: BaseException) -> str:
     return f"{name}: {text}"
 
 
-def _closing_run_state(
-    state: _TraceState, root_span: SpanData
-) -> tuple[str | None, str | None]:
-    """``(state, reason)`` the root span reports, or ``(None, None)``.
+def _closing_run_state(state: _TraceState, root_span: SpanData) -> str | None:
+    """The run state the root span reports, or None to report none.
 
-    What the app set wins over what an adapter saw. A run that said ``waiting``
-    and then finished has resumed, so its root says ``open``: the server keeps
-    the last state it was given and would otherwise hold a finished run for days.
-    A failed run ended, whatever was pending, so an adapter's pause is ignored.
+    An end state the app set wins over what an adapter saw. ``waiting`` is not an
+    end state: a run that closes on an unanswered pause ended open, and one that
+    closes otherwise has resumed, so its root says ``open``. The server keeps the
+    last state it was given and would otherwise hold a closed run for days. A
+    failed run ended, whatever was pending, so an adapter's pause is ignored.
     """
-    paused = bool(state.open_pauses) and root_span.status != "failed"
-    if state.run_state == STATE_WAITING:
-        if paused:
-            return STATE_WAITING, state.run_state_reason
-        return STATE_OPEN, None
-    if state.run_state is not None:
-        return state.run_state, None
-    return (STATE_ENDED_OPEN if paused else None), None
+    if state.run_state in (STATE_DONE, STATE_ENDED_OPEN):
+        return state.run_state
+    if state.open_pauses and root_span.status != "failed":
+        return STATE_ENDED_OPEN
+    return STATE_OPEN if state.run_state == STATE_WAITING else None
 
 
 def _root_run_attributes(state: _TraceState, root_span: SpanData) -> dict[str, Any]:
     """``amund.run.*`` attributes for the root span (EVAL-SETTLE-03, -09, -15)."""
-    run_state, reason = _closing_run_state(state, root_span)
     return run_attributes(
-        root=not state.continues_trace, state=run_state, reason=reason
+        root=not state.continues_trace, state=_closing_run_state(state, root_span)
     )
 
 
@@ -979,6 +974,12 @@ def _send_run_state_span(
     is not added to ``completed_spans``, or it would be sent twice. It is named
     after the agent because, until the root arrives, the server names the run
     after the only span it has.
+
+    The server takes a run's thread, user, process and metadata only from the
+    first batch it stores, which may be this one, so the marker carries the
+    trace fields known so far. The outcome, prompts and record keys travel on
+    the root as usual. The framework is left out because the server re-reads the
+    agent name from the root only while the run has no framework.
     """
     now = _now_iso()
     marker = SpanData(
@@ -992,23 +993,30 @@ def _send_run_state_span(
     ).to_dict()
     marker[RUN_ATTRIBUTES_KEY] = run_attributes(state=STATE_WAITING, reason=reason)
 
+    built = _build_trace_dict(state, root_span)
+    trace_fields = {
+        k: v for k, v in built["trace"].items() if k not in ("prompts", "record_keys")
+    }
+    resource = {
+        k: v for k, v in built.get("resource", {}).items() if k != "amund.framework"
+    }
+
     from amund._internal import env as _env  # noqa: PLC0415
 
     if _env.is_legacy_transport():
         if _transport is not None:
-            trace_fields = {
-                "trace_id": state.trace_id,
-                "agent": state.agent_name,
-                "status": "completed",  # the wire default; the root's wins later
-                "started_at": root_span.started_at,
-            }
-            entry = {"trace": trace_fields, "spans": [marker]}
+            entry: dict[str, Any] = {"trace": trace_fields, "spans": [marker]}
+            if resource:
+                entry["resource"] = resource
             _transport.track({"traces": [fold_run_attributes(entry)]})
         return
 
     from amund.otel_provider import emit_open_run_span  # noqa: PLC0415
 
-    emit_open_run_span(marker)
+    # Without the agent: in an export shared with the root, the server would
+    # name the run from this span instead.
+    del trace_fields["agent"]
+    emit_open_run_span(marker, trace_fields, resource)
 
 
 @absorb_errors(fingerprint="amund.mark_waiting")

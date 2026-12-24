@@ -180,7 +180,7 @@ def test_state_set_by_the_app_wins(wire):
 
 
 @pytest.mark.req("EVAL-SETTLE-09")
-def test_waiting_set_by_the_app_survives_an_interrupt(wire):
+def test_interrupt_after_waiting_ends_open(wire):
     def node(_s: _S) -> _S:
         amund.mark_waiting("human")
         return _ask(_s)
@@ -189,8 +189,7 @@ def test_waiting_set_by_the_app_survives_an_interrupt(wire):
     wire.flush()
     assert wire.root().run == {
         "amund.run.root": True,
-        STATE: "waiting",
-        "amund.run.state_reason": "human",
+        STATE: "ended_open",
     }
 
 

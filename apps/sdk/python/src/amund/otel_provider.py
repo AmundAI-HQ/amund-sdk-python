@@ -1032,12 +1032,17 @@ def _prompt_refs_by_span(
     return out
 
 
-def emit_open_run_span(span_dict: dict[str, Any]) -> None:
+def emit_open_run_span(
+    span_dict: dict[str, Any],
+    trace_dict: dict[str, Any],
+    resource_dict: dict[str, Any],
+) -> None:
     """Send one finished child span of a run that is still open, then flush.
 
     Its parent is the run's root, which has not been exported yet, under the
     span id the root will get. So the server sees a child whose parent is still
-    to come, never a second root. No-op if the engine is not configured.
+    to come, never a second root. It carries the trace-level fields, as a root
+    would. No-op if the engine is not configured.
     """
     engine = _engine
     tracer = engine.tracer
@@ -1060,7 +1065,11 @@ def emit_open_run_span(span_dict: dict[str, Any]) -> None:
         context=set_span_in_context(NonRecordingSpan(parent)),
         kind=SpanKind.INTERNAL,
         attributes=_span_dict_to_otel_attributes(
-            span_dict, {}, {}, is_root=False, max_field_bytes=engine.max_field_bytes
+            span_dict,
+            trace_dict,
+            resource_dict,
+            is_root=True,
+            max_field_bytes=engine.max_field_bytes,
         ),
         start_time=at_ns,
     )
