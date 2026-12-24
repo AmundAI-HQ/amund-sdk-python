@@ -31,6 +31,10 @@ Also:
   ``amund.span_type=agent``. Without it the server types any span carrying a
   ``gen_ai.*`` attribute as ``llm``, which would show the swarm as an LLM call
   with no model.
+- A swarm or graph that Strands ends as failed gets an error status on its
+  span. Strands reports that only in the result it returns, so a swarm stopped
+  by its handoff, iteration or time limit looked like one that finished. On an
+  app-owned provider only Amund's copy changes.
 - A Strands trace is separate from any open ``amund.run()`` trace (the Amund
   SDK does not set the OTel current span), so wrapping a Strands agent in
   ``run()`` yields two traces.
@@ -60,6 +64,9 @@ _owner_tokens: dict[int, Any] = {}
 _owner_lock = threading.Lock()
 _forwarded_providers: set[int] = set()
 _forward_lock = threading.Lock()
+# span_id -> error for a failed multi-agent span on an app-owned provider, until
+# the forwarder copies that span.
+_forward_errors: dict[int, str] = {}
 
 
 def _strands_version() -> str:
@@ -74,7 +81,7 @@ def _strands_version() -> str:
 # ---------------------------------------------------------------------------
 
 
-def _copy_span(span: Any) -> Any:
+def _copy_span(span: Any, status: Any = None) -> Any:
     """A detached ``ReadableSpan`` copy, so redacting it for Amund never
     changes what the app's own exporters receive."""
     from opentelemetry.sdk.trace import ReadableSpan  # noqa: PLC0415
@@ -91,7 +98,7 @@ def _copy_span(span: Any) -> Any:
         events=tuple(span.events or ()),
         links=tuple(span.links or ()),
         kind=span.kind,
-        status=span.status,
+        status=status or span.status,
         start_time=span.start_time,
         end_time=span.end_time,
         instrumentation_scope=span.instrumentation_scope,
@@ -133,6 +140,9 @@ def _make_forwarder() -> Any:
             scope = getattr(span, "instrumentation_scope", None)
             name = getattr(scope, "name", "") or ""
             if name.startswith(_SCOPE_PREFIX):
+                error = _forward_errors.pop(span.context.span_id, None)
+                if error is not None:
+                    span = _copy_span(span, _error_status(error))
                 self._batch.on_end(span)
 
         def shutdown(self) -> None:
@@ -270,6 +280,71 @@ def _wrap_start_multiagent(original: Any) -> Any:
     return start_multiagent_span
 
 
+def _error_status(message: str) -> Any:
+    from opentelemetry.trace import Status, StatusCode  # noqa: PLC0415
+
+    return Status(StatusCode.ERROR, message)
+
+
+def _multiagent_error(orchestrator: Any, result: Any) -> str:
+    """Why a swarm or graph failed: the first failed agent, else the limit it hit."""
+    for node_id, node in (getattr(result, "results", None) or {}).items():
+        error = getattr(node, "result", None)
+        if isinstance(error, Exception):
+            return f"{node_id}: {str(error) or type(error).__name__}"
+    try:
+        # Time is checked apart: the finished run's clock would count twice here.
+        go_on, reason = orchestrator.state.should_continue(
+            max_handoffs=orchestrator.max_handoffs,
+            max_iterations=orchestrator.max_iterations,
+            execution_timeout=float("inf"),
+            repetitive_handoff_detection_window=(
+                orchestrator.repetitive_handoff_detection_window
+            ),
+            repetitive_handoff_min_unique_agents=(
+                orchestrator.repetitive_handoff_min_unique_agents
+            ),
+        )
+        if not go_on:
+            return str(reason)
+        if result.execution_time / 1000 >= orchestrator.execution_timeout:
+            return f"Execution timed out: {orchestrator.execution_timeout}s"
+    except Exception as exc:  # noqa: BLE001 — a graph, or another Strands version
+        logger.debug("amund: strands stop reason unavailable: %s", exc)
+    return "Multi-agent run ended as failed"
+
+
+def _wrap_build_result(original: Any) -> Any:
+    """Strands builds the result while the multi-agent span is current and open."""
+
+    def _build_result(self: Any, *args: Any, **kwargs: Any) -> Any:
+        result = original(self, *args, **kwargs)
+        try:
+            _mark_failed(self, result)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("amund: strands multi-agent status failed: %s", exc)
+        return result
+
+    _build_result.__wrapped__ = original  # type: ignore[attr-defined]
+    return _build_result
+
+
+def _mark_failed(orchestrator: Any, result: Any) -> None:
+    from opentelemetry import trace as trace_api  # noqa: PLC0415
+    from opentelemetry.sdk.trace import TracerProvider  # noqa: PLC0415
+
+    if getattr(getattr(result, "status", None), "value", None) != "failed":
+        return
+    span = trace_api.get_current_span()
+    if not span.is_recording() or span.name not in _MULTIAGENT_OPERATIONS:
+        return
+    error = _multiagent_error(orchestrator, result)
+    if isinstance(trace_api.get_tracer_provider(), TracerProvider):
+        _forward_errors[span.get_span_context().span_id] = error
+    else:
+        span.set_status(_error_status(error))
+
+
 _METHOD_WRAPPERS = (
     ("__init__", _wrap_init),
     ("start_model_invoke_span", _wrap_start_model),
@@ -278,6 +353,21 @@ _METHOD_WRAPPERS = (
     ("end_span_with_cancellation", _wrap_end),
     ("start_multiagent_span", _wrap_start_multiagent),
 )
+
+
+def _patch_multiagent() -> None:
+    try:
+        from strands.multiagent.graph import Graph  # type: ignore[import-not-found]
+        from strands.multiagent.swarm import Swarm  # type: ignore[import-not-found]
+    except ImportError:
+        return
+    for cls in (Swarm, Graph):
+        original = cls.__dict__.get("_build_result")
+        if original is None:
+            logger.debug("amund: strands %s._build_result missing", cls.__name__)
+            continue
+        cls._build_result = _wrap_build_result(original)
+        _patched.append((cls, "_build_result", original))
 
 
 def is_installed() -> bool:
@@ -321,6 +411,8 @@ def install() -> bool:
             continue
         setattr(tracer_cls, attr, wrapper(original))
         _patched.append((tracer_cls, attr, original))
+
+    _patch_multiagent()
 
     # Agents created before install() already hold the singleton.
     existing = getattr(st_tracer, "_tracer_instance", None)

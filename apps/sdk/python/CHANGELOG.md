@@ -11,6 +11,10 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Security
+
+- Redaction now also covers the error text in a failed step's status.
+
 ### Added
 
 - **Run state (experimental): `amund.mark_waiting(reason)`, `amund.mark_done()` and
@@ -29,6 +33,9 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 - A span whose parent never closed is now attached to the run's root span instead of to a
   placeholder parent, which made it look like a second root.
+- **A Strands swarm or graph that ends as failed is now recorded as failed.** Strands reports it only in the
+  result it returns, so a swarm stopped by its own handoff, iteration or time limit looked like a run that
+  finished. The run now shows as failed, with the reason (for example `Max handoffs reached: 3`).
 
 ## [0.13.5] — 2026-12-24
 
