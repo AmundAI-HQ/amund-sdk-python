@@ -13,9 +13,7 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ### Security
 
-- **The error message on a failed step is redacted before it is sent.** The span's status text was skipped, so
-  an exception that quoted an email or a key left the process as written, although the same text in the step's
-  attributes was redacted.
+- Redaction now also covers the error text in a failed step's status.
 
 ### Fixed
 
