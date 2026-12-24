@@ -211,19 +211,23 @@ def _warn_no_api_key(*, explicit: bool) -> None:
 
 
 def _is_malformed_key(api_key: str) -> bool:
-    """True when ``api_key`` cannot be sent in an HTTP header.
+    """True when ``api_key`` holds anything but visible ASCII.
+
+    A control character makes the server answer a bare 400; a non-ASCII one (a key
+    copied while masked, a zero-width space) breaks the sending thread.
 
     Logs one warning per process; never raises and never logs the key itself
     (amund-agile#446).
     """
     global _malformed_key_warning_emitted
-    if not any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in api_key):
+    if all("!" <= ch <= "~" for ch in api_key):
         return False
     if not _malformed_key_warning_emitted:
         _malformed_key_warning_emitted = True
         logger.warning(
-            "amund: API key looks malformed: it contains a space or line break "
-            "(copy it again into AMUND_API_KEY); tracing is off"
+            "amund: API key looks malformed: it contains a space or line break, "
+            "or a hidden or masked character (copy the full key again into "
+            "AMUND_API_KEY); tracing is off"
         )
     return True
 
@@ -375,9 +379,9 @@ def init(
         api_key: Your Amund API key (starts with "mhq_"). Optional —
             if omitted, the SDK reads ``AMUND_API_KEY`` from the environment.
             Spaces and line breaks around the key are ignored. If that does not
-            give a usable key (it is missing, or has a space or line break
-            inside it), init() logs one warning on the ``amund`` logger and the
-            SDK stays a no-op (it never raises).
+            give a usable key (it is missing, or has a space, line break or
+            non-ASCII character inside it), init() logs one warning on the
+            ``amund`` logger and the SDK stays a no-op (it never raises).
         endpoint: Optional ingestion URL override. None = env or default.
         flush_interval: Seconds between batch flushes (default: 2.0)
         redaction_enabled: When True (default), the SDK redacts PII from span
