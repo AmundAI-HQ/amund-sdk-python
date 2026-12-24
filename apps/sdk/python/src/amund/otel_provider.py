@@ -104,6 +104,8 @@ from amund._internal.span_ids import otel_span_id_for
 from amund._version import __version__
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from amund.transport import BatchTransport
 
 logger = logging.getLogger("amund")
@@ -354,13 +356,6 @@ _RATE_LIMIT_MAX_SLEEP_SECONDS = 10.0
 _RATE_LIMIT_RETRY_BUDGET_SECONDS = 30.0
 
 
-# How long to wait for a server that took the batch but has not answered yet.
-# Giving up earlier drops the batch and counts it as lost, although the server has
-# usually stored it. Longer than the connect timeout on purpose: an unreachable
-# endpoint must still fail fast, because it holds up process exit.
-_SLOW_SERVER_TIMEOUT_SECONDS = 10.0
-
-
 def _parse_retry_after(raw: Any) -> float | None:
     """Seconds to wait from a ``Retry-After`` header, or None.
 
@@ -410,32 +405,32 @@ class _StatusRecordingSession(requests.Session):
     reach" wording.
     """
 
-    def __init__(self, state: threading.local) -> None:
+    def __init__(
+        self, state: threading.local, answer_timeout: float | None = None
+    ) -> None:
         super().__init__()
         self._amund_attempt_state = state
-        # Set at shutdown: waits past the stock timeout must end by then.
-        self._amund_slow_deadline: float | None = None
-
-    def amund_begin_shutdown(self) -> None:
-        """Share one slow-server wait between all the batches left at exit."""
-        self._amund_slow_deadline = time.monotonic() + _SLOW_SERVER_TIMEOUT_SECONDS
-
-    def _amund_timeout(self, timeout: Any) -> Any:
-        """Split the stock timeout into (connect, read) with a longer read."""
-        if not isinstance(timeout, (int, float)):
-            return timeout  # unset, or already split
-        slow = _SLOW_SERVER_TIMEOUT_SECONDS
-        if self._amund_slow_deadline is not None:
-            slow = min(slow, self._amund_slow_deadline - time.monotonic())
-        return (timeout, max(timeout, slow))
+        #: How long to wait for an answer once connected. None keeps the
+        #: exporter's own limit; set to None at shutdown so exit stays quick.
+        self.answer_timeout = answer_timeout
 
     def request(self, method: Any, url: Any, *args: Any, **kwargs: Any) -> Any:
-        kwargs["timeout"] = self._amund_timeout(kwargs.get("timeout"))
         state = self._amund_attempt_state
         state.attempts = getattr(state, "attempts", 0) + 1
         state.status = None
         state.retry_after = None
-        response = super().request(method, url, *args, **kwargs)
+        state.timed_out = False
+        limit, answer = kwargs.get("timeout"), self.answer_timeout
+        if answer is not None and isinstance(limit, (int, float)):
+            # requests takes (connect, read). Connecting and the exporter's retry
+            # budget keep the short limit.
+            kwargs["timeout"] = (limit, max(limit, answer))
+        try:
+            response = super().request(method, url, *args, **kwargs)
+        except requests.exceptions.ReadTimeout:
+            # Sent, but not answered: the server may well have saved it.
+            state.timed_out = True
+            raise
         state.status = getattr(response, "status_code", None)
         if state.status == 429:
             state.retry_after = _parse_retry_after(
@@ -474,7 +469,11 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
     """
 
     def __init__(
-        self, *args: Any, delivery: BatchTransport | None = None, **kwargs: Any
+        self,
+        *args: Any,
+        delivery: BatchTransport | None = None,
+        answer_timeout: float | None = None,
+        **kwargs: Any,
     ) -> None:
         # Holds the counters behind amund.delivery_stats() and flush().
         self._delivery = delivery
@@ -483,10 +482,17 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
         # other's status.
         self._attempt_state = threading.local()
         if kwargs.get("session") is None:
-            kwargs["session"] = _StatusRecordingSession(self._attempt_state)
+            kwargs["session"] = _StatusRecordingSession(
+                self._attempt_state, answer_timeout
+            )
         self._amund_session = kwargs["session"]
         super().__init__(*args, **kwargs)
         self._generation = _exporter_generation
+
+    def stop_waiting_for_answers(self) -> None:
+        """Use the short limit from here on, so process exit is not held up."""
+        if isinstance(self._amund_session, _StatusRecordingSession):
+            self._amund_session.answer_timeout = None
 
     def _wait_before_retry(self, delay: float) -> bool:
         """Sleep ``delay``. False if shutdown interrupted it.
@@ -520,6 +526,7 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
             state.attempts = 0
             state.status = None
             state.retry_after = None
+            state.timed_out = False
             try:
                 result = super().export(spans)
             except requests.exceptions.RequestException:
@@ -586,16 +593,23 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
 
         status = getattr(state, "status", None)
         reason = _drop_reason(status, getattr(state, "attempts", 0))
+        timed_out = getattr(state, "timed_out", False)
         if self._delivery is not None:
-            self._delivery._record_delivery_drop(
-                len(spans), f"HTTP {status}" if status else f"no response ({reason})"
-            )
+            if status:
+                error = f"HTTP {status}"
+            elif timed_out:
+                error = "timed out (may have been received)"
+            else:
+                error = f"no response ({reason})"
+            self._delivery._record_delivery_drop(len(spans), error)
         if self._generation != _exporter_generation:
             return result  # abandoned by reset_for_testing()
         try:
             from amund._internal import diagnostics  # noqa: PLC0415
 
-            diagnostics.record_drop(reason, "span", len(spans), status=status)
+            diagnostics.record_drop(
+                reason, "span", len(spans), status=status, timed_out=timed_out
+            )
         except Exception:  # noqa: BLE001 — counting must never break export
             logger.debug("amund: export-drop accounting failed", exc_info=True)
         return result
@@ -614,9 +628,11 @@ class _QueueCountingSpanProcessor(BatchSpanProcessor):
         *,
         max_queue_size: int,
         delivery: BatchTransport | None,
+        before_shutdown: Callable[[], None],
         **kwargs: Any,
     ) -> None:
         self._amund_delivery = delivery
+        self._amund_before_shutdown = before_shutdown
         self._amund_capacity = max_queue_size
         self._amund_reset_count()
         super().__init__(
@@ -624,6 +640,10 @@ class _QueueCountingSpanProcessor(BatchSpanProcessor):
             max_queue_size=max_queue_size,
             **kwargs,
         )
+
+    def shutdown(self) -> None:
+        self._amund_before_shutdown()
+        super().shutdown()
 
     def _amund_reset_count(self) -> None:
         self._amund_pid = os.getpid()
@@ -759,7 +779,6 @@ class _OtelEngine:
         self.max_field_bytes: int = DEFAULT_MAX_FIELD_BYTES
         self._atexit_registered = False
         self._background_flush: threading.Thread | None = None
-        self._session: _StatusRecordingSession | None = None
 
     def configure(
         self,
@@ -772,6 +791,7 @@ class _OtelEngine:
         max_export_batch_size: int,
         max_field_bytes: int,
         timeout: float,
+        answer_timeout: float | None = None,
         redaction_config: RedactionConfig | None,
         capture_for_tests: bool = False,
         delivery: BatchTransport | None = None,
@@ -781,8 +801,6 @@ class _OtelEngine:
         the previous provider cleanly first."""
         with self._lock:
             if self.provider is not None:
-                if self._session is not None:
-                    self._session.amund_begin_shutdown()
                 try:
                     self.provider.shutdown()
                 except Exception as exc:  # noqa: BLE001
@@ -829,6 +847,7 @@ class _OtelEngine:
                 headers={"Authorization": f"Bearer {api_key}"},
                 compression=Compression.Gzip,
                 timeout=timeout,
+                answer_timeout=answer_timeout,
                 delivery=delivery,
             )
             exporter: SpanExporter = _RedactingSpanExporter(
@@ -836,12 +855,12 @@ class _OtelEngine:
             )
 
             self.exporter = exporter
-            self._session = otlp_exporter._amund_session
             self.recorder = _RecordingSpanExporter() if capture_for_tests else None
             self.processor = _QueueCountingSpanProcessor(
                 exporter,
                 max_queue_size=max_queue_size,
                 delivery=delivery,
+                before_shutdown=otlp_exporter.stop_waiting_for_answers,
                 schedule_delay_millis=schedule_delay_millis,
                 max_export_batch_size=max_export_batch_size,
             )
@@ -865,8 +884,6 @@ class _OtelEngine:
     def shutdown(self) -> None:
         with self._lock:
             if self.provider is not None:
-                if self._session is not None:
-                    self._session.amund_begin_shutdown()
                 try:
                     self.provider.shutdown()
                 except Exception as exc:  # noqa: BLE001

@@ -44,8 +44,9 @@ class _Handler(BaseHTTPRequestHandler):
                 for scope in resource.scope_spans
             )
         # The SDK's own diagnostics post here too; count trace sends only.
-        self.server.hits += "/otlp/" in self.path
-        time.sleep(self.server.delay)
+        if "/otlp/" in self.path:
+            self.server.hits += 1
+            time.sleep(self.server.delay)
         self.send_response(self.server.status)
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -165,3 +166,44 @@ def test_forked_child_does_not_inherit_the_queued_count(server: _Server) -> None
     assert os.read(read_fd, 16) == b"2"
     os.close(read_fd)
     os.close(write_fd)
+
+
+def test_slow_answer_is_waited_for(server: _Server) -> None:
+    # Dev ingest answered in 4 to 7s under load; giving up at 4s reported saved
+    # spans as dropped.
+    server.delay = 4.6
+    _init(server)
+    _run()
+    assert amund.flush() is True
+    stats = amund.delivery_stats()
+    assert (stats["spans_sent"], stats["spans_dropped"]) == (2, 0)
+
+
+def test_no_answer_is_not_reported_as_unreachable(
+    server: _Server,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr("amund.client._SEND_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr("amund.client._ANSWER_TIMEOUT_SECONDS", 0.4)
+    server.delay = 1.0
+    _init(server)
+    _run()
+    assert amund.flush() is False
+    stats = amund.delivery_stats()
+    assert stats["spans_dropped"] == 2
+    assert stats["last_export_error"] == "timed out (may have been received)"
+    assert "may have been received" in caplog.text
+    assert "could not reach" not in caplog.text
+
+
+def test_exit_does_not_wait_for_a_slow_answer(
+    server: _Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("amund.client._SEND_TIMEOUT_SECONDS", 0.3)
+    server.delay = 5.0
+    _init(server)
+    _run()
+    started = time.monotonic()
+    amund.shutdown()
+    assert time.monotonic() - started < 3

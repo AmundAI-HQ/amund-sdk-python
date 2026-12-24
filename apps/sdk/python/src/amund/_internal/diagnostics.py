@@ -342,8 +342,19 @@ _REASON_HINTS = {
 }
 
 
-def _drop_message(reason: str, category: str, quantity: int, status: int | None) -> str:
-    """Local warning text for a drop. Auth wording matches the TypeScript SDK."""
+def _drop_message(
+    reason: str,
+    category: str,
+    quantity: int,
+    status: int | None,
+    timed_out: bool = False,
+) -> str:
+    """Local warning text for a drop. Wording matches the TypeScript SDK."""
+    if timed_out:
+        return (
+            f"amund: no answer from the Amund API in time: {quantity} {category}(s) "
+            "counted as dropped, but they may have been received."
+        )
     if reason == REASON_AUTH_REJECTED:
         # MHQ-1922: a rejected key must never read like a network fault.
         return (
@@ -368,7 +379,12 @@ def _claim_auth_rejected_warning() -> bool:
 
 
 def record_drop(
-    reason: str, category: str, quantity: int = 1, *, status: int | None = None
+    reason: str,
+    category: str,
+    quantity: int = 1,
+    *,
+    status: int | None = None,
+    timed_out: bool = False,
 ) -> None:
     """Count telemetry we discarded. Never raises, never sends immediately.
 
@@ -393,7 +409,9 @@ def record_drop(
             _LOCAL_LOG_LIMIT_PER_WINDOW,
             _LOCAL_LOG_WINDOW_SECONDS,
         ):
-            logger.warning("%s", _drop_message(reason, category, quantity, status))
+            logger.warning(
+                "%s", _drop_message(reason, category, quantity, status, timed_out)
+            )
         # MHQ-1030: arm the sender so the count goes out on the normal 5s
         # cadence. Counters alone used to build nothing, so a process that lost
         # telemetry but never raised reported it only at ``shutdown()`` — i.e.

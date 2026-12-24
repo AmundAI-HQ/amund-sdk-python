@@ -11,22 +11,22 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
-### Fixed
-
-- **A slow answer from the server no longer loses spans.** A batch that took more than 4 seconds to be answered was
-  dropped and counted in `spans_dropped`, although the server had usually stored it. The SDK now waits up to 10
-  seconds for the answer. It does not send the batch twice, connecting still times out after 4 seconds, and batches
-  left at process exit share one 10-second wait.
-- **LangGraph: a run that stops at a static breakpoint (`interrupt_before` or `interrupt_after`) is recorded as
-  `ended_open`** (experimental), like one that stops on `interrupt()`. Needs a LangGraph version that reports pauses
-  (1.1.8 or later) and the automatic instrumentation; on older versions such a run still looks finished.
-- LangGraph no longer logs a callback error for the Amund handler each time a graph pauses or resumes.
-
 ### Security
 
 - Redaction now removes everything under a secret-named key such as `credentials` when the JSON was shortened or sits
   inside a string, and a secret value that was cut before its closing quote. A field named only `token` is redacted
   when its value looks like a credential; token counts and log-prob words are kept.
+
+### Fixed
+
+- **A slow answer from Amund is no longer reported as lost traces.** The SDK gave up after 4 seconds, although Amund
+  often saved the spans moments later. It now waits up to 10 seconds for an answer. Reaching Amund, retries and process
+  exit keep the 4-second limit. If no answer comes, the warning and `last_export_error` in `delivery_stats()` say the spans
+  may have been received.
+- **LangGraph: a run that stops at a static breakpoint (`interrupt_before` or `interrupt_after`) is recorded as
+  `ended_open`** (experimental), like one that stops on `interrupt()`. Needs a LangGraph version that reports pauses
+  (1.1.8 or later) and the automatic instrumentation; on older versions such a run still looks finished.
+- LangGraph no longer logs a callback error for the Amund handler each time a graph pauses or resumes.
 
 ## [0.13.7] — 2026-12-24
 
