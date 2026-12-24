@@ -61,6 +61,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
 from dataclasses import replace
@@ -577,6 +578,93 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
         return result
 
 
+class _QueueCountingSpanProcessor(BatchSpanProcessor):
+    """Batch processor that counts its queue and what a full queue loses.
+
+    The stock processor pushes out its oldest span when full and tells nobody.
+    Which span is lost is unchanged; this only counts.
+    """
+
+    def __init__(
+        self,
+        exporter: SpanExporter,
+        *,
+        max_queue_size: int,
+        delivery: BatchTransport | None,
+        **kwargs: Any,
+    ) -> None:
+        self._amund_delivery = delivery
+        self._amund_capacity = max_queue_size
+        self._amund_reset_count()
+        super().__init__(
+            _DequeueCountingExporter(exporter, self),
+            max_queue_size=max_queue_size,
+            **kwargs,
+        )
+
+    def _amund_reset_count(self) -> None:
+        self._amund_pid = os.getpid()
+        self._amund_lock = threading.Lock()
+        self._amund_queued = 0
+
+    def queued_spans(self) -> int:
+        if self._amund_pid != os.getpid():
+            # A forked child starts with an empty queue, and must not wait on a
+            # lock that a parent thread held at the fork.
+            self._amund_reset_count()
+        return self._amund_queued
+
+    def _amund_dequeued(self, count: int) -> None:
+        with self._amund_lock:
+            self._amund_queued = max(0, self._amund_queued - count)
+
+    def on_end(self, span: ReadableSpan) -> None:
+        if span.context and span.context.trace_flags.sampled:
+            self.queued_spans()  # resets the count after a fork
+            # Known limit: a batch leaves the stock queue just before its export()
+            # call, so a span ending in that instant on a full queue counts as
+            # lost though it fits. Exact counting needs the stock queue's internals.
+            with self._amund_lock:
+                full = self._amund_queued >= self._amund_capacity
+                if not full:
+                    self._amund_queued += 1
+            if full:
+                self._amund_record_loss()
+        super().on_end(span)
+
+    def _amund_record_loss(self) -> None:
+        try:
+            from amund._internal import diagnostics  # noqa: PLC0415
+
+            if self._amund_delivery is not None:
+                self._amund_delivery._record_delivery_drop(
+                    1, diagnostics.REASON_QUEUE_FULL
+                )
+            diagnostics.record_drop(diagnostics.REASON_QUEUE_FULL, "span")
+        except Exception:  # noqa: BLE001 — counting must never break a run
+            logger.debug("amund: queue-loss accounting failed", exc_info=True)
+
+
+class _DequeueCountingExporter(SpanExporter):
+    """Tells the processor when a batch has left its queue."""
+
+    def __init__(
+        self, inner: SpanExporter, processor: _QueueCountingSpanProcessor
+    ) -> None:
+        self._inner = inner
+        self._processor = processor
+
+    def export(self, spans):  # noqa: ANN001 - Sequence[ReadableSpan]
+        self._processor._amund_dequeued(len(spans))
+        return self._inner.export(spans)
+
+    def shutdown(self) -> None:
+        self._inner.shutdown()
+
+    def force_flush(self, timeout_millis: int = 30000) -> bool:
+        return self._inner.force_flush(timeout_millis)
+
+
 class _RecordingSpanExporter(SpanExporter):
     """Test-only in-memory exporter: mirrors whatever the redacting exporter
     saw (i.e. POST-redaction data) into ``_last_export`` so
@@ -644,6 +732,7 @@ class _OtelEngine:
         # (Strands) emitted on a customer-owned provider can be forwarded to
         # Amund through the same redaction + delivery path.
         self.exporter: SpanExporter | None = None
+        self.processor: _QueueCountingSpanProcessor | None = None
         self.max_field_bytes: int = DEFAULT_MAX_FIELD_BYTES
         self._atexit_registered = False
         self._background_flush: threading.Thread | None = None
@@ -722,14 +811,14 @@ class _OtelEngine:
 
             self.exporter = exporter
             self.recorder = _RecordingSpanExporter() if capture_for_tests else None
-            provider.add_span_processor(
-                BatchSpanProcessor(
-                    exporter,
-                    max_queue_size=max_queue_size,
-                    schedule_delay_millis=schedule_delay_millis,
-                    max_export_batch_size=max_export_batch_size,
-                )
+            self.processor = _QueueCountingSpanProcessor(
+                exporter,
+                max_queue_size=max_queue_size,
+                delivery=delivery,
+                schedule_delay_millis=schedule_delay_millis,
+                max_export_batch_size=max_export_batch_size,
             )
+            provider.add_span_processor(self.processor)
             if self.recorder is not None:
                 # Second processor: independent in-memory capture so tests
                 # can inspect exported spans without a live collector. Runs
@@ -757,6 +846,12 @@ class _OtelEngine:
                 self.provider = None
                 self.tracer = None
                 self.exporter = None
+                self.processor = None
+
+    def queued_spans(self) -> int:
+        """Spans waiting to be sent."""
+        processor = self.processor
+        return processor.queued_spans() if processor is not None else 0
 
     def reset_for_testing(self) -> None:
         """Test-only fast reset: drop the provider reference WITHOUT
@@ -784,6 +879,7 @@ class _OtelEngine:
             self.provider = None
             self.tracer = None
             self.exporter = None
+            self.processor = None
             self.recorder = None
 
     def flush(self, timeout_seconds: float = 30.0) -> bool:
