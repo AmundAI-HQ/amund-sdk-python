@@ -66,9 +66,26 @@ def _is_secret_entry(key: str, value: Any) -> bool:
 
 #: A secret-named JSON key whose value is an object or list.
 SECRET_CONTAINER_RE = re.compile(
-    r"(?:" + _SECRET_ASSIGNMENT_KEYS + r")(?P<quote>\\*\")\s*:\s*[\[{]", re.IGNORECASE
+    r"(?:" + _SECRET_ASSIGNMENT_KEYS + r")(?P<quote>\\*\"|')\s*:\s*[\[{]", re.IGNORECASE
 )
 _JSON_TOKEN_RE = re.compile(r"\\*\"|[\[\]{}]")
+#: The same for a printed Python dict: whole strings in either quote, a quote
+#: that never closes, or a bracket.
+_REPR_TOKEN_RE = re.compile(
+    r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|[\"'\[\]{}]", re.DOTALL
+)
+
+#: The scheme word before the credential in an ``Authorization`` value. Without it
+#: the value pattern takes the word and leaves the credential. Digest carries a
+#: list of parts instead.
+_AUTH_SCHEME = (
+    r"(?:bearer\s+|(?:basic|token|api[-_]?key)[ \t]+"
+    r"|digest[ \t]+(?:\w+=(?:\\*\"[^\"]*\"|[^\s,\"']+),[ \t]*)*(?=\w+=)\w+=)?"
+    r"(?:[bru]{1,2}(?=[\"']))?"  # printed Python bytes: b'...'
+)
+#: A value inside JSON that is itself a JSON string: ``\"`` ends it, after any escaped
+#: backslashes (four) or escaped quotes (three and a quote).
+_NESTED_JSON_VALUE = r"\\\"(?:[^\"\\]|\\{4}|\\{3}\"|\\{2}[^\"\\])*\\\""
 
 _PATTERN_SOURCES: dict[str, str] = {
     "api_key_prefixed": (
@@ -101,7 +118,9 @@ _PATTERN_SOURCES: dict[str, str] = {
         r"|-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----(?:[^-]|-(?!----)){0,8000}"
         r"(?:-----END [A-Z ]{0,30}PRIVATE KEY-----)?"
         # user:password@ in a URL.
-        r"|\b[A-Za-z][A-Za-z0-9+.-]{1,20}://[^\s:/@\"'\\]{0,128}:"
+        # (`http://host:3000?email=a@b.com` is a port and a query, not a password.)
+        r"|\b(?!(?:http|ws)s?://[^\s:/@\"'\\]{0,128}:\d{1,5}\?[\w.\[\]-]+=)"
+        r"[A-Za-z][A-Za-z0-9+.-]{1,20}://[^\s:/@\"'\\]{0,128}:"
         r"[^\s@/\"'\\]{1,256}@"
     ),
     "jwt": r"\beyJ[A-Za-z0-9_=-]{16,}\.eyJ[A-Za-z0-9_=-]{16,}\.[A-Za-z0-9_=-]{16,}\b",
@@ -161,15 +180,18 @@ _PATTERN_SOURCES: dict[str, str] = {
         # `\2[^"]*$` is a value that was cut before its closing quote.
         r"((?:(?:" + _SECRET_ASSIGNMENT_KEYS + r")|\bsecret(?=(?:\\*\"|')\s*=))"
         r"(\\*\"|')\s*[=:]\s*)"
-        r"(?:bearer\s+)?"
-        r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|\2[^\"]*?(?<!\\)\2|\2[^\"]*$|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
+        + _AUTH_SCHEME
+        + r"(?:"
+        + _NESTED_JSON_VALUE
+        + r"|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|"
+        r"\2[^\"]*?(?<!\\)\2|\2[^\"]*$|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
         r"|"
         # Branch 2: unquoted key (`password=hunter2`, `client_secret: abcd1234`,
         # `authorization: Bearer ...`). Bare `secret` requires `=`, because with
         # `:` it is more often a marker (`k8s-secret: mounted`) than an assignment.
         r"(?:(?:" + _SECRET_ASSIGNMENT_KEYS + r")\s*[=:]|\bsecret\s*=)"
-        r"\s*(?:bearer\s+)?"
-        r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|(\\+\")[^\"]*?(?<!\\)\3|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
+        r"\s*" + _AUTH_SCHEME + r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|"
+        r"(\\+\")[^\"]*?(?<!\\)\3|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
     ),
 }
 
@@ -596,9 +618,15 @@ def _redact_secret_containers(s: str, replacement: str) -> str:
         # Backslashes before a quote at this nesting level: 0, 1, 3, ...
         level = len(match["quote"]) - 1
         depth, in_string, end = 1, False, len(s)
-        for token in _JSON_TOKEN_RE.finditer(s, match.end()):
+        is_repr = match["quote"] == "'"
+        for token in (_REPR_TOKEN_RE if is_repr else _JSON_TOKEN_RE).finditer(
+            s, match.end()
+        ):
             text = token[0]
-            if text[-1] == '"':
+            if is_repr and text[0] in "'\"":
+                if len(text) == 1:  # cut inside a string: the rest of the text goes
+                    break
+            elif text[-1] == '"':
                 if (len(text) - 1) % (2 * level + 2) == level:
                     in_string = not in_string
             elif not in_string:
