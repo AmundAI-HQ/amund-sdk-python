@@ -370,7 +370,12 @@ class BatchTransport:
         # ``output_data``) get coerced to their string / dict form rather
         # than dropping the entire batch with ``TypeError``.
         try:
-            body = json.dumps(payload, default=_json_default).encode("utf-8")
+            # track() redacts strings, lists and dicts; what a custom object turns
+            # into only exists here, so it is redacted here.
+            body = json.dumps(
+                payload,
+                default=lambda o: self._redaction_config.redact_value(_json_default(o)),
+            ).encode("utf-8")
         except Exception as exc:  # noqa: BLE001 — never let a payload kill the loop
             diagnostics.record_drop(
                 diagnostics.REASON_ENCODE_FAILED, drop_category, drop_count
@@ -379,13 +384,24 @@ class BatchTransport:
             logger.warning("amund: batch send payload-encode error: %s", exc)
             return
 
+        refused = False
         for attempt in range(1, _MAX_SEND_ATTEMPTS + 1):
             if attempt > 1 and self._closed:
                 # Shutdown began while we were backing off — the first
                 # attempt already ran; don't fire more requests into a
                 # closing process.
-                self._record_delivery_drop(drop_count, "shutdown_drop")
-                logger.debug("amund: shutdown in progress — abandoning retry")
+                diagnostics.record_drop(
+                    diagnostics.REASON_QUOTA_REJECTED
+                    if refused
+                    else diagnostics.REASON_SHUTDOWN_DROP,
+                    drop_category,
+                    drop_count,
+                )
+                self._record_delivery_drop(
+                    drop_count, "HTTP 429" if refused else "shutdown_drop"
+                )
+                if refused:  # a script that exits must still learn why
+                    self._surface_quota_drop(attempt - 1)
                 return
             try:
                 resp = self._client.post(
@@ -439,7 +455,8 @@ class BatchTransport:
                 self._record_delivery_sent(drop_count)
                 return
 
-            if status == 429:
+            refused = status == 429
+            if refused:
                 self._record_quota_state(resp)
                 if attempt >= _MAX_SEND_ATTEMPTS or self._closed:
                     diagnostics.record_drop(

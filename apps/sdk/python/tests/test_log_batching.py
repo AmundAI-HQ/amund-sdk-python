@@ -98,6 +98,35 @@ def test_client_log_is_queued_and_a_refusal_is_reported(server, monkeypatch, cap
     assert message in caplog.text
 
 
+def test_a_line_refused_as_the_process_exits_is_reported(server, caplog):
+    url, _, answer = server
+    message = "Plan limit reached: 300 log and metric requests per minute."
+    answer.update(
+        status=429,
+        body={"error": {"code": "INGEST_ORG_RATE_LIMIT", "message": message}},
+    )
+    transport = BatchTransport(url, "k", flush_interval=0.05)
+    transport.track(_line(1))
+    assert not transport.flush(0.3)  # still waiting to retry
+    transport.shutdown()
+    assert message in caplog.text
+    assert transport.delivery_stats()["spans_dropped"] == 1
+
+
+def test_a_custom_object_is_redacted_too(server):
+    url, received, _ = server
+
+    class Login:
+        def __init__(self):
+            self.password = "hunter2-hunter2"  # pragma: allowlist secret
+
+    client = _Client(api_key="k", endpoint=url)  # pragma: allowlist secret
+    client.log(level="INFO", message="signed in", attributes={"login": Login()})
+    client._transport.shutdown()
+    assert [r["path"] for r in received] == ["/api/v1/logs/ingest"]
+    assert "hunter2" not in json.dumps(received)
+
+
 FORKED_WORKER = """
 import os, sys, time
 from amund.transport import BatchTransport
