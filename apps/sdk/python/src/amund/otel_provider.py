@@ -356,6 +356,15 @@ _RATE_LIMIT_MAX_SLEEP_SECONDS = 10.0
 _RATE_LIMIT_RETRY_BUDGET_SECONDS = 30.0
 
 
+def _refusal_message(response: Any) -> str | None:
+    """The server's own sentence for a 429: which limit, and when it resets."""
+    try:
+        message = response.json()["error"]["message"]
+    except Exception:  # noqa: BLE001 — any other body shape has no sentence
+        return None
+    return message[:300] if isinstance(message, str) else None
+
+
 def _parse_retry_after(raw: Any) -> float | None:
     """Seconds to wait from a ``Retry-After`` header, or None.
 
@@ -417,6 +426,7 @@ class _StatusRecordingSession(requests.Session):
     def request(self, method: Any, url: Any, *args: Any, **kwargs: Any) -> Any:
         state = self._amund_attempt_state
         state.attempts = getattr(state, "attempts", 0) + 1
+        state.refusal = None
         state.status = None
         state.retry_after = None
         state.timed_out = False
@@ -436,6 +446,7 @@ class _StatusRecordingSession(requests.Session):
             state.retry_after = _parse_retry_after(
                 (getattr(response, "headers", None) or {}).get("Retry-After")
             )
+            state.refusal = _refusal_message(response)
         return response
 
 
@@ -524,6 +535,7 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
 
         for attempt in range(_RATE_LIMIT_MAX_RETRIES + 1):
             state.attempts = 0
+            state.refusal = None
             state.status = None
             state.retry_after = None
             state.timed_out = False
@@ -608,7 +620,12 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
             from amund._internal import diagnostics  # noqa: PLC0415
 
             diagnostics.record_drop(
-                reason, "span", len(spans), status=status, timed_out=timed_out
+                reason,
+                "span",
+                len(spans),
+                status=status,
+                timed_out=timed_out,
+                message=getattr(state, "refusal", None),
             )
         except Exception:  # noqa: BLE001 — counting must never break export
             logger.debug("amund: export-drop accounting failed", exc_info=True)

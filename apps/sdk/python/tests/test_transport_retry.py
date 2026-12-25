@@ -83,6 +83,7 @@ class TestRetryPolicy:
         try:
             transport.track({"traces": [{"trace": {"agent": "a"}, "spans": []}]})
             assert wait_for(lambda: route.call_count >= 3)
+            transport.flush(5)  # the warning is logged after the last answer
             assert route.call_count == 3  # 1 initial + 2 retries, then dropped
             state = transport.quota_state()
             assert state is not None
@@ -156,6 +157,7 @@ class TestRetryPolicy:
         try:
             transport.track({"traces": [{"trace": {"agent": "a"}, "spans": []}]})
             assert wait_for(lambda: route.call_count >= 3)
+            transport.flush(5)  # the warning is logged after the last answer
             assert route.call_count == 3
             assert [
                 r

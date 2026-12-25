@@ -11,6 +11,22 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Changed
+
+- **Log lines are sent in batches.** `amund.log()` used to make one request per line and wait for it, and `AmundHandler`
+  sent a steady stream almost one line at a time. Both now share a batch every `flush_interval` (2 seconds), so busy
+  logs stay inside your plan's request limits. In a short-lived process or serverless function, call `amund.flush()`
+  before returning, as for traces.
+
+### Fixed
+
+- **A refused log line is no longer lost silently.** It is retried, then counted in `delivery_stats()`, and the warning
+  repeats Amund's message: which limit was reached and when it resets.
+- The warning for refused traces repeats Amund's message too.
+- Secrets inside custom objects (dataclasses, Pydantic models) are redacted in events and logs. Only strings, lists and
+  dictionaries were.
+- Logs are sent from worker processes that were forked after `amund.init()`, such as gunicorn with `--preload`.
+
 ## [0.13.8] — 2026-12-24
 
 ### Security

@@ -844,8 +844,8 @@ def log(
         - Auto-correlates to the current ``amund.run()`` /
           ``amund.span()`` context. The dashboard's trace detail
           ``Logs`` tab surfaces these against the trace.
-        - Synchronous HTTP POST (a single ~50ms call). Wrapped in
-          ``@absorb_errors`` so a failure never breaks the host.
+        - Queued and sent in batches in the background, so it never waits on
+          the network. In a short-lived process, call ``amund.flush()`` first.
         - Silent no-op when the SDK isn't initialized.
     """
     if not _ensure_initialized():

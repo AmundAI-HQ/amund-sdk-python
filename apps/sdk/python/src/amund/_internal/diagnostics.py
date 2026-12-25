@@ -348,6 +348,7 @@ def _drop_message(
     quantity: int,
     status: int | None,
     timed_out: bool = False,
+    message: str | None = None,
 ) -> str:
     """Local warning text for a drop. Wording matches the TypeScript SDK."""
     if timed_out:
@@ -362,6 +363,8 @@ def _drop_message(
             f"{quantity} {category}(s) dropped. Check AMUND_API_KEY "
             "or get a new key in Settings → API keys."
         )
+    if reason == REASON_QUOTA_REJECTED and message:
+        return f"amund: Amund refused {quantity} {category}(s), now dropped. {message}"
     return (
         f"amund: dropped {quantity} {category} ({reason}) — "
         f"{_REASON_HINTS.get(reason, 'telemetry is being lost')}"
@@ -385,6 +388,7 @@ def record_drop(
     *,
     status: int | None = None,
     timed_out: bool = False,
+    message: str | None = None,
 ) -> None:
     """Count telemetry we discarded. Never raises, never sends immediately.
 
@@ -410,7 +414,8 @@ def record_drop(
             _LOCAL_LOG_WINDOW_SECONDS,
         ):
             logger.warning(
-                "%s", _drop_message(reason, category, quantity, status, timed_out)
+                "%s",
+                _drop_message(reason, category, quantity, status, timed_out, message),
             )
         # MHQ-1030: arm the sender so the count goes out on the normal 5s
         # cadence. Counters alone used to build nothing, so a process that lost
