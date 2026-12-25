@@ -11,6 +11,8 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.13.9] — 2026-12-25
+
 ### Security
 
 - Redaction now removes the whole credential from `Basic`, `Token`, `ApiKey` and `Digest` authorization headers. It took
