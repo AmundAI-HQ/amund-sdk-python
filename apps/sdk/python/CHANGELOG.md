@@ -29,6 +29,8 @@ because they are released in lockstep. Expect the numbers to diverge.
   `ended_open`** (experimental), like one that stops on `interrupt()`. Needs a LangGraph version that reports pauses
   (1.1.8 or later) and the automatic instrumentation; on older versions such a run still looks finished.
 - LangGraph no longer logs a callback error for the Amund handler each time a graph pauses or resumes.
+- **OpenAI Agents: parallel calls to the same tool are each recorded.** Some were lost, or saved with another call's
+  input and start time.
 
 ## [0.13.7] — 2026-12-24
 
