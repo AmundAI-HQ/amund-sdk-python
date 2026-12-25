@@ -345,3 +345,18 @@ def test_integration_real_server_429_then_redelivery_loses_nothing(monkeypatch):
     assert len(attempts) == 2, "the batch was redelivered, not dropped"
     assert elapsed >= 1.0, "the server's Retry-After was actually waited out"
     assert own_drops == [], "zero spans lost"
+
+
+def test_the_warning_repeats_the_servers_sentence(caplog):
+    """Which limit, and when it resets: only the server knows both."""
+    from types import SimpleNamespace
+
+    sentence = "Plan limit reached: 300 trace requests per minute."
+    body = {"error": {"message": sentence}}
+    assert (
+        otel_provider._refusal_message(SimpleNamespace(json=lambda: body)) == sentence
+    )
+    assert otel_provider._refusal_message(SimpleNamespace(json=lambda: [])) is None
+
+    diagnostics.record_drop("quota_rejected", "span", 2, status=429, message=sentence)
+    assert sentence in caplog.text
