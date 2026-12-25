@@ -806,3 +806,14 @@ def test_india_pii_pack_opt_in_only() -> None:
         == "aadhaar [REDACTED:aadhaar] pan [REDACTED:pan] upi [REDACTED:upi]"
     )
     assert redact_string("bad 234123451234", india_cfg) == "bad 234123451234"
+
+
+@pytest.mark.req("PHASE-6F-G02")
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    json.loads((_CORPUS_PATH.parent / "secret_header_cases.json").read_text()),
+)
+def test_secrets_in_headers_and_printed_dicts_are_redacted_whole(
+    text: str, expected: str, default_config: RedactionConfig
+) -> None:
+    assert redact_string(text, default_config) == expected
