@@ -4,6 +4,7 @@ import atexit
 import contextlib
 import json
 import logging
+import os
 import random
 import threading
 import time
@@ -76,6 +77,10 @@ def _derive_logs_endpoint(traces_endpoint: str) -> str:
 _json_default = json_default
 
 
+# Only taken by the first send in a forked child.
+_fork_lock = threading.Lock()
+
+
 class BatchTransport:
     """Sends telemetry batches to the Amund backend on a background thread.
 
@@ -120,9 +125,12 @@ class BatchTransport:
         self._timeout = timeout
         self._redaction_config = redaction_config or DISABLED_CONFIG
 
+        self._max_queue_size = max_queue_size
         self._queue = TelemetryQueue(max_size=max_queue_size)
         self._lock = threading.Lock()
         self._closed = False
+        # Set by flush() and shutdown() to end the wait between batches early.
+        self._wake = threading.Event()
         self._client: httpx.Client | None = None
 
         # TQE-04 (MHQ-676): latest quota/rate-limit state observed on a 429
@@ -147,13 +155,42 @@ class BatchTransport:
         # which flush() waits on for this transport's own queue.
         self._trace_spans_in_flight: int = 0
 
+        self._start_thread()
+        atexit.register(self.shutdown)
+
+    def _start_thread(self) -> None:
+        self._pid = os.getpid()
         self._thread = threading.Thread(
             target=self._run,
             name="amund-flush",
             daemon=True,
         )
         self._thread.start()
-        atexit.register(self.shutdown)
+
+    def _ensure_own_thread(self) -> None:
+        """Threads do not survive a fork (gunicorn --preload): start this process's own.
+
+        Done on first use, not at the fork, so a child that never sends does no work.
+        The parent still holds and sends what was queued, so the child starts empty; a
+        parent thread may have held a lock at the fork, so the locks are replaced.
+        """
+        if self._pid == os.getpid():
+            return
+        with _fork_lock:
+            if self._pid != os.getpid():
+                self._reset_after_fork()
+
+    def _reset_after_fork(self) -> None:
+        self._queue = TelemetryQueue(max_size=self._max_queue_size)
+        self._lock = threading.Lock()
+        self._quota_lock = threading.Lock()
+        self._stats_lock = threading.Lock()
+        self._flush_cond = threading.Condition(self._stats_lock)
+        self._wake = threading.Event()
+        self._in_flight = 0
+        self._trace_spans_in_flight = 0
+        self._completed_seq = self._enqueued_seq
+        self._start_thread()
 
     @property
     def redaction_config(self) -> RedactionConfig:
@@ -184,6 +221,7 @@ class BatchTransport:
         Applies SDK-side PII redaction to every string leaf in ``event``
         before it lands on the queue.
         """
+        self._ensure_own_thread()
         if self._closed:
             self._record_delivery_drop(1, "shutdown_drop")
             return False
@@ -234,12 +272,17 @@ class BatchTransport:
                         self._flush_cond.notify_all()
                     break
 
-                # Sleep in small increments for responsive shutdown
+                # Let a batch build up. Sending as soon as one event is queued made
+                # a steady logger one request per line, which the ingest request
+                # limits then refuse.
                 deadline = time.monotonic() + self._flush_interval
-                while time.monotonic() < deadline:
-                    if not self._queue.empty:
-                        break
-                    time.sleep(0.05)
+                while (
+                    time.monotonic() < deadline
+                    and self._queue.size < self._max_batch_size
+                    and not self._wake.wait(0.05)
+                ):
+                    pass
+                self._wake.clear()
         finally:
             with self._stats_lock:
                 self._flush_cond.notify_all()
@@ -521,10 +564,13 @@ class BatchTransport:
                         upgrade_url=data.get("upgrade_url"),
                         sample_rate_url=data.get("sample_rate_url"),
                     )
-                elif isinstance(err, dict) and err.get("code") == "RATE_LIMIT_INGEST":
+                elif isinstance(err, dict) and err.get("code"):
+                    # Every limit in the ingest middleware: per key, per organization
+                    # (second, minute, hour, day), hourly / daily quota, concurrency.
                     details = err.get("details") or {}
                     state.update(
                         kind="rate_limit",
+                        code=err["code"],
                         message=err.get("message"),
                         limit_count=details.get("limit")
                         if isinstance(details, dict)
@@ -562,8 +608,10 @@ class BatchTransport:
         try:
             with self._quota_lock:
                 state = dict(self._quota_state) if self._quota_state else {}
-                warn_key = "{}:{}".format(
-                    state.get("kind", "unknown"), state.get("period_start") or ""
+                warn_key = "{}:{}:{}".format(
+                    state.get("kind", "unknown"),
+                    state.get("code") or "",
+                    state.get("period_start") or "",
                 )
                 first_this_period = warn_key not in self._quota_warned_keys
                 if first_this_period:
@@ -572,12 +620,19 @@ class BatchTransport:
                 "Amund ingest quota exceeded — telemetry is being dropped. "
                 "current=%s limit=%s upgrade: %s (batch dropped after %d attempts)"
             )
-            args = (
+            args: tuple[Any, ...] = (
                 state.get("current_count", "?"),
                 state.get("limit_count", "?"),
                 state.get("upgrade_url", "https://app.amundai.com/settings/billing"),
                 attempts,
             )
+            if state.get("kind") == "rate_limit" and state.get("message"):
+                # The server's sentence names the limit and when it resets.
+                message = (
+                    "Amund refused telemetry and it is being dropped. %s "
+                    "(batch dropped after %d attempts)"
+                )
+                args = (state["message"], attempts)
             if first_this_period:
                 logger.warning(message, *args)
             else:
@@ -612,6 +667,7 @@ class BatchTransport:
         Returns True iff every batch queued before the call was delivered within
         ``timeout_seconds`` with no drops (amund-agile#615).
         """
+        self._ensure_own_thread()
         deadline = time.monotonic() + max(0.0, timeout_seconds)
         with self._stats_lock:
             target_seq = self._enqueued_seq
@@ -622,6 +678,7 @@ class BatchTransport:
                     return False
                 if self._closed and self._in_flight == 0 and self._queue.empty:
                     break
+                self._wake.set()
                 self._flush_cond.wait(timeout=min(remaining, 0.05))
             return (
                 self._completed_seq >= target_seq
@@ -637,4 +694,5 @@ class BatchTransport:
             self._closed = True
 
         self._queue.signal_shutdown()
+        self._wake.set()
         self._thread.join(timeout=30.0)

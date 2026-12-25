@@ -324,43 +324,26 @@ class _Client:
     ) -> None:
         """Emit a log record correlated to a trace (AGE-240).
 
-        Synchronous HTTP POST to the logs ingest endpoint. The caller's
-        wrapper (``amund.log``) is decorated with ``@absorb_errors``
-        so any failure here is swallowed — host never sees an exception.
-
-        The endpoint URL is derived from ``self._endpoint`` (the traces
-        batch URL) by replacing the path with ``/api/v1/logs/ingest``.
+        Queued on the shared transport, like ``AmundHandler``: batched, redacted,
+        retried, and counted in ``delivery_stats()`` when it cannot be delivered.
         """
         import datetime
-        from urllib.parse import urlsplit, urlunsplit
 
-        import httpx
-
-        parts = urlsplit(self._endpoint)
-        logs_endpoint = urlunsplit(
-            (parts.scheme, parts.netloc, "/api/v1/logs/ingest", "", "")
+        self._transport.track(
+            {
+                "logs": [
+                    {
+                        "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
+                        "severity": (level or "INFO").upper(),
+                        "service_name": service_name or "amund-sdk-python",
+                        "body": str(message),
+                        "attributes": attributes or {},
+                        "trace_id": trace_id,
+                        "span_id": span_id,
+                    }
+                ]
+            }
         )
-        payload = {
-            "logs": [
-                {
-                    "timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
-                    "severity": (level or "INFO").upper(),
-                    "service_name": service_name or "amund-sdk-python",
-                    "body": str(message),
-                    "attributes": attributes or {},
-                    "trace_id": trace_id,
-                    "span_id": span_id,
-                }
-            ]
-        }
-        # PII redaction reuses the trace path's allow-list config.
-        redacted = self._redaction_config.redact_value(payload)
-        with httpx.Client(timeout=3.0) as client:
-            client.post(
-                logs_endpoint,
-                json=redacted,
-                headers={"Authorization": f"Bearer {self._api_key}"},
-            )
 
     def delivery_stats(self) -> dict[str, Any]:
         """Return a snapshot of local delivery counters (amund-agile#615)."""
