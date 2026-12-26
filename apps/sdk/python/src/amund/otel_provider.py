@@ -101,6 +101,7 @@ from amund._internal.redaction import (
     RedactionConfig,
     quote_markers,
     redact_for_cut,
+    redact_record_key,
 )
 from amund._internal.run_state import RUN_ATTRIBUTES_KEY
 from amund._internal.span_ids import otel_span_id_for
@@ -294,6 +295,37 @@ def _redact_events(span: Any, config: RedactionConfig) -> None:
     )
 
 
+_RECORD_KEY_ATTR_PREFIX = "amund.record_key."
+_warned_record_key_types: set[str] = set()
+_MAX_RECORD_KEY_WARNINGS = 20
+
+
+def _redact_attr(key: str, value: Any, config: RedactionConfig) -> Any:
+    """Redact one span attribute. Record keys keep a plain 10-digit number."""
+    if not (key.startswith(_RECORD_KEY_ATTR_PREFIX) and isinstance(value, str)):
+        return _redact_attr_value(value, _attr_config(key, config))
+    redacted = redact_record_key(value, _attr_config(key, config))
+    if redacted != value:
+        _warn_record_key_redacted(key[len(_RECORD_KEY_ATTR_PREFIX) :])
+    return redacted
+
+
+def _warn_record_key_redacted(key_type: str) -> None:
+    """Once per key type. Names the type, never the value."""
+    if (
+        key_type in _warned_record_key_types
+        or len(_warned_record_key_types) >= _MAX_RECORD_KEY_WARNINGS
+    ):
+        return
+    _warned_record_key_types.add(key_type)
+    logger.warning(
+        "amund: record key %r holds a value that redaction changed, so Amund can't use "
+        "it to link this run to its record. Use an ID that doesn't look like a card "
+        "or Social Security number, a formatted phone number, an email or a secret.",
+        key_type,
+    )
+
+
 class _RedactingSpanExporter(SpanExporter):
     """Delegating ``SpanExporter``: redacts span attribute string values in
     ``export()`` (called on the ``BatchSpanProcessor``'s background worker
@@ -330,7 +362,7 @@ class _RedactingSpanExporter(SpanExporter):
                 # happen post-batch instead of per-attribute-set on the
                 # calling thread.
                 span._attributes = {  # noqa: SLF001
-                    key: _redact_attr_value(value, _attr_config(key, config))
+                    key: _redact_attr(key, value, config)
                     for key, value in attrs.items()
                 }
             for span in spans:
