@@ -16,7 +16,7 @@ Public surface (re-exported from ``amund._internal``):
   floor; the SDK rejects attempts to disable these at construction time so the
   failure mode is loud rather than silent).
 - ``DEFAULT_OFF_PATTERNS`` — keys that ship disabled by default
-  (``ip_address`` and ``upi_in``).
+  (``ip_address``, ``upi_in`` and ``phone_in``).
 
 The hook point is in ``transport.BatchTransport.track`` (and equivalent
 record/span sites) — string leaves of the wire payload are walked and
@@ -167,8 +167,9 @@ _PATTERN_SOURCES: dict[str, str] = {
         r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))"
         r"[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z](?![A-Za-z0-9_])"
     ),
+    # (?a: ...) makes \b ASCII-only, as in the TypeScript SDK.
     "upi_in": (
-        r"\b[A-Za-z0-9._-]+@(?:"
+        r"(?a:\b[A-Za-z0-9._-]+@(?:"
         r"ok(?:axis|hdfcbank|icici|sbi)|ybl|ibl|axl|paytm|upi|apl|pingpay|"
         r"icici|sbi|hdfcbank|axisbank|kotak|indus|federal|yesbank|barodampay|"
         r"aubank|idfcbank|rbl|hsbc|citi|dbs|sc|jupiteraxis|slice|ikwik|"
@@ -177,7 +178,7 @@ _PATTERN_SOURCES: dict[str, str] = {
         r"kvb|sib|bandhan|equitas|mahb|tjsb|dlb|kbl|ujjivan|fbl|payzapp|"
         r"abfspay|fam|naviaxis|ptaxis|pthdfc|ptsbi|ptyes|yapl|superyes|"
         r"timecosmos|tapicici"
-        r")\b(?!\.[A-Za-z])"
+        r")\b(?!\.[A-Za-z]))"
     ),
     # MHQ-973 — key-context secret assignment. Every pattern above is
     # VALUE-shaped: it recognises a credential by its own format. That cannot
@@ -188,6 +189,14 @@ _PATTERN_SOURCES: dict[str, str] = {
     # `input_tokens=100` / `max_tokens=4096` are core telemetry. Only unambiguous
     # `*_token` compounds match. No leading `\b` either, so `PGPASSWORD=` and
     # `MYSQL_PWD=` are caught; the `[=:]` anchor is what prevents false positives.
+    # Indian mobile: 10 digits starting 6-9, optional +91, 91 or 0 in front, optional
+    # space or dash in the middle. Opt-in: "98765 43210" is also two 5-digit numbers
+    # side by side. The last part leaves the account ID of an ARN alone.
+    "phone_in": (
+        r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))(?<![0-9][.\-])"
+        r"(?:\+?91[ \-]?|0[ \-]?)?[6-9][0-9]{4}[ \-]?[0-9]{5}"
+        r"(?![A-Za-z0-9_])(?![.\-][0-9])(?!:[a-z])"
+    ),
     "secret_assignment": (
         # Branch 1 (amund-agile#610): quoted key (plain, escaped or double-encoded
         # JSON / dict). Group 1 captures `<key><quote><sep><ws>` and group 2
@@ -224,6 +233,7 @@ _REPLACEMENTS: dict[str, str] = {
     "aadhaar_in": "[REDACTED:aadhaar]",
     "pan_in": "[REDACTED:pan]",
     "upi_in": "[REDACTED:upi]",
+    "phone_in": "[REDACTED:phone]",
     "secret_assignment": "[REDACTED:secret]",
 }
 
@@ -240,6 +250,7 @@ PATTERN_KEYS: tuple[str, ...] = (
     "aadhaar_in",
     "pan_in",
     "upi_in",
+    "phone_in",
     # Last: the value-shaped patterns above are more specific, so a JWT inside
     # `authorization: Bearer eyJ...` gets its own tag before this one runs.
     "secret_assignment",
@@ -253,10 +264,13 @@ MANDATORY_PATTERNS: frozenset[str] = frozenset(
 )
 
 #: India PII pack (DPDP Act 2023). Aadhaar and PAN are also on by default.
-INDIA_PII_PATTERNS: frozenset[str] = frozenset({"aadhaar_in", "pan_in", "upi_in"})
+INDIA_PII_PATTERNS: frozenset[str] = frozenset(
+    {"aadhaar_in", "pan_in", "upi_in", "phone_in"}
+)
 
-#: Patterns that ship disabled by default (opt-in).
-DEFAULT_OFF_PATTERNS: frozenset[str] = frozenset({"ip_address", "upi_in"})
+#: Patterns that ship disabled by default. Put a key in ``redaction_extra_patterns``,
+#: beside your own regexes, to turn one on (amund-agile#324).
+DEFAULT_OFF_PATTERNS: frozenset[str] = frozenset({"ip_address", "upi_in", "phone_in"})
 
 #: Cap on customer-supplied extra patterns (mirrors the server cap).
 MAX_EXTRA_PATTERNS: int = 10
@@ -393,11 +407,16 @@ class RedactionConfig:
         - No entry in ``disabled_patterns`` may be in ``MANDATORY_PATTERNS``.
         - ``extra_patterns`` is capped at ``MAX_EXTRA_PATTERNS`` entries, each
           ≤ ``MAX_EXTRA_PATTERN_LEN`` chars, and each must compile via
-          ``re.compile``. Compilation failure names the offending pattern.
+          ``re.compile``. Compilation failure names the offending pattern. The
+          key of an opt-in built-in ("phone_in") turns that pattern on instead.
         """
         # Defensive copies so we never reflect caller mutation.
         disabled = list(disabled_patterns or [])
         extra = list(extra_patterns or [])
+        opted_in = {
+            e for e in extra if isinstance(e, str) and e in DEFAULT_OFF_PATTERNS
+        }
+        extra = [e for e in extra if not isinstance(e, str) or e not in opted_in]
 
         # Validate disabled list.
         for key in disabled:
@@ -439,13 +458,14 @@ class RedactionConfig:
 
         # Resolve enabled set: defaults minus disabled.
         if not enabled:
-            enabled_set: frozenset[str] = frozenset()
+            # The built-ins are off, except the ones the caller asked for by name.
+            enabled_set: frozenset[str] = frozenset(opted_in)
         else:
             defaults = set(PATTERN_KEYS) - set(DEFAULT_OFF_PATTERNS)
-            enabled_set = frozenset(defaults - set(disabled))
+            enabled_set = frozenset((defaults - set(disabled)) | opted_in)
 
         return cls(
-            enabled=enabled,
+            enabled=enabled or bool(opted_in),
             enabled_patterns=enabled_set,
             extra_patterns=tuple(compiled_extra),
         )
@@ -573,7 +593,7 @@ def redact_string(s: str, config: RedactionConfig) -> str:
 # secret patterns always see the full text, so a key whose body is hex is
 # still redacted.
 _ID_SHIELDED_PATTERNS = frozenset(
-    {"credit_card", "phone_us", "phone_e164", "ssn_us", "aadhaar_in"}
+    {"credit_card", "phone_us", "phone_e164", "ssn_us", "aadhaar_in", "phone_in"}
 )
 # Never shields part of an email address (local part or domain label), so the
 # email pattern still sees the whole address.

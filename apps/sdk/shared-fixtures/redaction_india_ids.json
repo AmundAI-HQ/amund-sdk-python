@@ -1,5 +1,5 @@
 {
-  "_comment": "Indian identifiers and look-alikes (amund-agile#324). Every value is made up. The server, the Python SDK and the TypeScript SDK must all produce expected_output with their default patterns. Keep the file identical in all three repos.",
+  "_comment": "Indian identifiers and look-alikes (amund-agile#324). Every value is made up. The server, the Python SDK and the TypeScript SDK must all produce expected_output with their default patterns. opt_in_rows are the outputs when opt_in_patterns are also turned on. Keep the file identical in all three repos.",
   "rows": [
     {
       "id": "aadhaar_spaced",
@@ -210,6 +210,114 @@
       "id": "aadhaar_inside_password",
       "input": "password: 234123451235#Ravi",
       "expected_output": "[REDACTED:secret]"
+    },
+    {
+      "id": "mobile_two_groups_is_opt_in",
+      "input": "IN mobile 98765 43210",
+      "expected_output": "IN mobile 98765 43210"
+    }
+  ],
+  "opt_in_patterns": ["phone_in", "upi_in"],
+  "opt_in_rows": [
+    {
+      "id": "mobile_two_groups",
+      "input": "IN mobile 98765 43210",
+      "expected_output": "IN mobile [REDACTED:phone]"
+    },
+    {
+      "id": "mobile_dashed",
+      "input": "call 98765-43210.",
+      "expected_output": "call [REDACTED:phone]."
+    },
+    {
+      "id": "mobile_plain",
+      "input": "call 9876543210",
+      "expected_output": "call [REDACTED:phone]"
+    },
+    {
+      "id": "mobile_leading_zero",
+      "input": "call 09876543210 now",
+      "expected_output": "call [REDACTED:phone] now"
+    },
+    {
+      "id": "mobile_zero_space",
+      "input": "call 0 98765 43210",
+      "expected_output": "call [REDACTED:phone]"
+    },
+    {
+      "id": "mobile_91_no_plus",
+      "input": "wa 919876543210",
+      "expected_output": "wa [REDACTED:phone]"
+    },
+    {
+      "id": "mobile_plus_91",
+      "input": "wa +91 98765 43210",
+      "expected_output": "wa [REDACTED:phone]"
+    },
+    {
+      "id": "mobile_in_json",
+      "input": "{\"m\":\"98765 43210\",\"n\":1}",
+      "expected_output": "{\"m\":\"[REDACTED:phone]\",\"n\":1}"
+    },
+    {
+      "id": "mobile_after_escaped_newline",
+      "input": "{\"q\":\"Mobile:\\n98765 43210\"}",
+      "expected_output": "{\"q\":\"Mobile:\\n[REDACTED:phone]\"}"
+    },
+    {
+      "id": "all_four",
+      "input": "98765 43210, aadhaar 2341 2345 1235, PAN ABCPE1234F, upi user.name@okaxis",
+      "expected_output": "[REDACTED:phone], aadhaar [REDACTED:aadhaar], PAN [REDACTED:pan], upi [REDACTED:upi]"
+    },
+    {
+      "id": "mobile_starts_with_5",
+      "input": "pin 54321 43210",
+      "expected_output": "pin 54321 43210"
+    },
+    {
+      "id": "mobile_in_longer_dashed",
+      "input": "ref 1234-98765-43210",
+      "expected_output": "ref 1234-98765-43210"
+    },
+    {
+      "id": "mobile_with_decimals",
+      "input": "total 98765 43210.75",
+      "expected_output": "total 98765 43210.75"
+    },
+    {
+      "id": "mobile_in_uuid",
+      "input": "id bc41d39b-d298-4de5-83ba-987654321012",
+      "expected_output": "id bc41d39b-d298-4de5-83ba-987654321012"
+    },
+    {
+      "id": "mobile_in_trace_id",
+      "input": "trace ab987654321012cdef9876543210abcd",
+      "expected_output": "trace ab987654321012cdef9876543210abcd"
+    },
+    {
+      "id": "mobile_glued_to_letters",
+      "input": "sku X98765-43210B",
+      "expected_output": "sku X98765-43210B"
+    },
+    {
+      "id": "mobile_in_timestamp",
+      "input": "at 1766700000000",
+      "expected_output": "at 1766700000000"
+    },
+    {
+      "id": "token_counts",
+      "input": "input_tokens=40960 output_tokens=23412",
+      "expected_output": "input_tokens=40960 output_tokens=23412"
+    },
+    {
+      "id": "mobile_like_arn_account",
+      "input": "arn:aws:iam::919876543210:role/x",
+      "expected_output": "arn:aws:iam::919876543210:role/x"
+    },
+    {
+      "id": "upi_next_to_hindi",
+      "input": "भेजेंuser.name@okaxisको",
+      "expected_output": "भेजें[REDACTED:upi]को"
     }
   ]
 }
