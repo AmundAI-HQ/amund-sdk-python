@@ -789,23 +789,57 @@ def test_escaped_and_double_encoded_json_redaction() -> None:
     }
 
 
-def test_india_pii_pack_opt_in_only() -> None:
-    """amund-agile#451: India PII patterns are off by default, opt-in only."""
+_INDIA_ROWS = json.loads(
+    (_PROVIDER_KEYS_PATH.parent / "redaction_india_ids.json").read_text(
+        encoding="utf-8"
+    )
+)["rows"]
+
+
+@pytest.mark.parametrize("row", _INDIA_ROWS, ids=lambda r: r["id"])
+def test_india_ids_parity_table(row: dict[str, str]) -> None:
+    """amund-agile#324: same table as the TypeScript SDK and the server."""
+    config = RedactionConfig.build()
+    assert redact_string(row["input"], config) == row["expected_output"]
+
+
+def test_india_pii_defaults_and_opt_in_pack() -> None:
+    """Aadhaar and PAN are on by default; UPI still needs the pack (#451)."""
     from amund._internal.redaction import INDIA_PII_PATTERNS
 
-    default_cfg = RedactionConfig.build(enabled=True)
-    text = "aadhaar 2341-2345-1235 pan ABCDE1234F upi user.name@okaxis"
-    assert redact_string(text, default_cfg) == text
+    text = "aadhaar 2341-2345-1235 pan ABCPE1234F upi user.name@okaxis"
+    by_default = "aadhaar [REDACTED:aadhaar] pan [REDACTED:pan] upi user.name@okaxis"
+    default_cfg = RedactionConfig.build()
+    assert redact_string(text, default_cfg) == by_default
 
-    india_cfg = RedactionConfig(
-        enabled=True,
-        enabled_patterns=frozenset(INDIA_PII_PATTERNS),
+    # The pack still works, with or without the defaults, and never redacts twice.
+    whole = by_default.replace("user.name@okaxis", "[REDACTED:upi]")
+    for patterns in (
+        INDIA_PII_PATTERNS,
+        INDIA_PII_PATTERNS | default_cfg.enabled_patterns,
+    ):
+        cfg = RedactionConfig(enabled=True, enabled_patterns=patterns)
+        assert redact_string(text, cfg) == whole
+        assert redact_string(whole, cfg) == whole
+
+    # The custom patterns the docs used to suggest see already redacted text.
+    docs_cfg = RedactionConfig.build(
+        extra_patterns=[
+            r"\b[2-9]\d{3}[\s-]?\d{4}[\s-]?\d{4}\b",
+            r"\b[A-Z]{5}\d{4}[A-Z]\b",
+        ]
     )
-    assert (
-        redact_string(text, india_cfg)
-        == "aadhaar [REDACTED:aadhaar] pan [REDACTED:pan] upi [REDACTED:upi]"
-    )
-    assert redact_string("bad 234123451234", india_cfg) == "bad 234123451234"
+    assert redact_string(text, docs_cfg) == by_default
+
+
+def test_india_ids_can_be_turned_off_and_numbers_are_left_alone() -> None:
+    off = RedactionConfig.build(disabled_patterns=["aadhaar_in", "pan_in"])
+    text = "aadhaar 234123451235 pan ABCPE1234F"
+    assert redact_string(text, off) == text
+    # Only text is read: a number that happens to pass the checksum stays.
+    assert RedactionConfig.build().redact_value({"n": 234123451235}) == {
+        "n": 234123451235
+    }
 
 
 @pytest.mark.req("PHASE-6F-G02")

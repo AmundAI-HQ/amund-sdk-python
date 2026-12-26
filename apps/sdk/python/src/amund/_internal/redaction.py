@@ -16,7 +16,7 @@ Public surface (re-exported from ``amund._internal``):
   floor; the SDK rejects attempts to disable these at construction time so the
   failure mode is loud rather than silent).
 - ``DEFAULT_OFF_PATTERNS`` — keys that ship disabled by default
-  (``ip_address`` only at present).
+  (``ip_address`` and ``upi_in``).
 
 The hook point is in ``transport.BatchTransport.track`` (and equivalent
 record/span sites) — string leaves of the wire payload are walked and
@@ -148,9 +148,18 @@ _PATTERN_SOURCES: dict[str, str] = {
         r"(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
         r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}|[A-F0-9]{1,4})\b"
     ),
-    # India DPDP Act 2023 opt-in PII pack (default OFF).
-    "aadhaar_in": r"(?<!\d)[2-9]\d{3}(?:[ \-]\d{4}[ \-]\d{4}|\d{8})(?!\d)",
-    "pan_in": r"\b[A-Z]{5}[0-9]{4}[A-Z]\b",
+    # India DPDP Act 2023. Aadhaar and PAN are on by default, UPI is opt-in
+    # (amund-agile#324). Aadhaar needs a valid Verhoeff checksum (``_verhoeff_valid``).
+    # About 1 in 10 other 12-digit numbers pass it too, so a match may not be part of
+    # a longer id, a decimal or a longer dashed number. [0-9], not \d: \d also takes
+    # digits of other scripts, which the checksum cannot read.
+    "aadhaar_in": (
+        r"(?<![A-Za-z0-9_])(?<![0-9][.\-])"
+        r"[2-9][0-9]{3}(?:[ \-][0-9]{4}[ \-][0-9]{4}|[0-9]{8})"
+        r"(?![A-Za-z0-9_])(?![.\-][0-9])"
+    ),
+    # The 4th letter is the holder type (P person, C company, H family, F firm, ...).
+    "pan_in": r"\b[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z]\b",
     "upi_in": (
         r"\b[A-Za-z0-9._-]+@(?:"
         r"ok(?:axis|hdfcbank|icici|sbi)|ybl|ibl|axl|paytm|upi|apl|pingpay|"
@@ -236,11 +245,11 @@ MANDATORY_PATTERNS: frozenset[str] = frozenset(
     {"api_key_prefixed", "jwt", "credit_card", "ssn_us"}
 )
 
-#: Opt-in India PII redaction pack (DPDP Act 2023).
+#: India PII pack (DPDP Act 2023). Aadhaar and PAN are also on by default.
 INDIA_PII_PATTERNS: frozenset[str] = frozenset({"aadhaar_in", "pan_in", "upi_in"})
 
 #: Patterns that ship disabled by default (opt-in).
-DEFAULT_OFF_PATTERNS: frozenset[str] = frozenset({"ip_address"}) | INDIA_PII_PATTERNS
+DEFAULT_OFF_PATTERNS: frozenset[str] = frozenset({"ip_address", "upi_in"})
 
 #: Cap on customer-supplied extra patterns (mirrors the server cap).
 MAX_EXTRA_PATTERNS: int = 10

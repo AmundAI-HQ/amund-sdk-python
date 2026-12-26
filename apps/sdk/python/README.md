@@ -417,6 +417,8 @@ entirely, or extend the catalogue with your own regex.
 | `phone_e164`        | International E.164 phone numbers                                                                                                                                                                                     | `[REDACTED:phone]`       |
 | `ssn_us`            | US Social Security numbers (`999-99-9999`)                                                                                                                                                                            | `[REDACTED:ssn]`         |
 | `ip_address`        | IPv4 / IPv6 — **disabled by default**, opt-in                                                                                                                                                                         | `[REDACTED:ip]`          |
+| `aadhaar_in`        | Indian Aadhaar numbers: 12 digits, together or in groups of four, passing the Verhoeff checksum                                                                                                                       | `[REDACTED:aadhaar]`     |
+| `pan_in`            | Indian PANs (`ABCPE1234F`) with a valid holder letter                                                                                                                                                                 | `[REDACTED:pan]`         |
 | `secret_assignment` | Key-context secret assignments: `password=`, `client_secret:`, `authorization: Bearer …`, `PGPASSWORD=` and similar. Excludes token _counts_ (`input_tokens=`, `max_tokens=`) — those are telemetry, not credentials. | `[REDACTED:secret]`      |
 
 ### Configuring redaction
@@ -439,7 +441,7 @@ amund.init(
   on ingest regardless of SDK configuration. Opting out shifts _where_
   redaction happens, it does not remove it.
 - `redaction_disabled_patterns` lets you skip individual non-mandatory
-  keys (`email`, `phone_us`, `phone_e164`, `ip_address`). Trying to
+  keys (`email`, `phone_us`, `phone_e164`, `aadhaar_in`, `pan_in`). Trying to
   disable a mandatory pattern raises `ValueError` at `init()`.
 - `redaction_extra_patterns` accepts up to 10 customer regex strings
   (each ≤ 256 chars). Each must compile via `re.compile()`; matches are
