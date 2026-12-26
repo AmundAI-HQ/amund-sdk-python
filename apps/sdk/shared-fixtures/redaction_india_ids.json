@@ -200,6 +200,16 @@
       "id": "both_after_escaped_characters",
       "input": "{\"q\":\"PAN\\u2014ABCPE1234F Aadhaar\\u20142341 2345 1235\"}",
       "expected_output": "{\"q\":\"PAN\\u2014[REDACTED:pan] Aadhaar\\u2014[REDACTED:aadhaar]\"}"
+    },
+    {
+      "id": "pan_inside_password",
+      "input": "password=ABCPE1234F@123, next",
+      "expected_output": "[REDACTED:secret], next"
+    },
+    {
+      "id": "aadhaar_inside_password",
+      "input": "password: 234123451235#Ravi",
+      "expected_output": "[REDACTED:secret]"
     }
   ]
 }

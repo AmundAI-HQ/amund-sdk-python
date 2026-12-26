@@ -200,14 +200,14 @@ _PATTERN_SOURCES: dict[str, str] = {
         + r"(?:"
         + _NESTED_JSON_VALUE
         + r"|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|"
-        r"\2[^\"]*?(?<!\\)\2|\2[^\"]*$|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
+        r"\2[^\"]*?(?<!\\)\2|\2[^\"]*$|(?:\[REDACTED:[a-z_]+\]|[^\s\"',}\]])+)"
         r"|"
         # Branch 2: unquoted key (`password=hunter2`, `client_secret: abcd1234`,
         # `authorization: Bearer ...`). Bare `secret` requires `=`, because with
         # `:` it is more often a marker (`k8s-secret: mounted`) than an assignment.
         r"(?:(?:" + _SECRET_ASSIGNMENT_KEYS + r")\s*[=:]|\bsecret\s*=)"
         r"\s*" + _AUTH_SCHEME + r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|"
-        r"(\\+\")[^\"]*?(?<!\\)\3|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
+        r"(\\+\")[^\"]*?(?<!\\)\3|(?:\[REDACTED:[a-z_]+\]|[^\s\"',}\]])+)"
     ),
 }
 
@@ -614,7 +614,8 @@ def _credit_card_sub(match: re.Match[str]) -> str:
 
 _ARN_START = re.compile(r"arn:[^:\s]*:[^:\s]*:[^:\s]*:$")
 _BARE_MARKER = re.compile(
-    r'("(?:\\.|[^"\\])*")|[-+.0-9eE]{0,40}(\[REDACTED:[a-z_]+\])[-+.0-9eE]{0,40}'
+    # The closing quote is optional: cut-off text must not be scanned again and again.
+    r'("[^"\\]*(?:\\.[^"\\]*)*"?)|[-+.0-9eE]{0,40}(\[REDACTED:[a-z_]+\])[-+.0-9eE]{0,40}'
 )
 
 
