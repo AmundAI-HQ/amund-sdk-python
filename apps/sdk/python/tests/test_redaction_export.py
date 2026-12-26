@@ -89,5 +89,6 @@ def test_ids_that_are_matched_on_stay_whole(value: str) -> None:
     assert value not in _export(**{"amund.outcome.label": f"id {value}"}).values()
     # Everything else still applies to them.
     assert (
-        _export(**{"amund.user_id": "a@b.com"})["amund.user_id"] == "[REDACTED:email]"
+        _export(**{"amund.process_id": "a@b.com"})["amund.process_id"]
+        == "[REDACTED:email]"
     )
