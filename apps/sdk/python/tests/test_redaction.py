@@ -575,6 +575,7 @@ def test_pattern_keys_are_canonical_order() -> None:
         "aadhaar_in",
         "pan_in",
         "upi_in",
+        "phone_in",
         "secret_assignment",
     )
 
@@ -789,11 +790,12 @@ def test_escaped_and_double_encoded_json_redaction() -> None:
     }
 
 
-_INDIA_ROWS = json.loads(
+_INDIA = json.loads(
     (_PROVIDER_KEYS_PATH.parent / "redaction_india_ids.json").read_text(
         encoding="utf-8"
     )
-)["rows"]
+)
+_INDIA_ROWS = _INDIA["rows"]
 
 
 @pytest.mark.parametrize("row", _INDIA_ROWS, ids=lambda r: r["id"])
@@ -801,6 +803,30 @@ def test_india_ids_parity_table(row: dict[str, str]) -> None:
     """amund-agile#324: same table as the TypeScript SDK and the server."""
     config = RedactionConfig.build()
     assert redact_string(row["input"], config) == row["expected_output"]
+
+
+@pytest.mark.parametrize("row", _INDIA["opt_in_rows"], ids=lambda r: r["id"])
+def test_india_opt_in_parity_table(row: dict[str, str]) -> None:
+    """Mobiles and UPI IDs, once their keys are added as extra patterns."""
+    config = RedactionConfig.build(extra_patterns=_INDIA["opt_in_patterns"])
+    assert redact_string(row["input"], config) == row["expected_output"]
+
+
+def test_an_opt_in_key_beside_own_patterns() -> None:
+    own = [rf"ACC-{i}\d+" for i in range(MAX_EXTRA_PATTERNS)]
+    text = "98765 43210 ACC-123 phone_in"
+    config = RedactionConfig.build(extra_patterns=["phone_in", *own])
+    assert redact_string(text, config) == "[REDACTED:phone] [REDACTED:custom] phone_in"
+    # Built-ins off: the one asked for by name still runs, and still keeps IDs whole.
+    alone = RedactionConfig.build(enabled=False, extra_patterns=["phone_in"])
+    text = "98765 43210 a@b.com bc41d39a-1234-4de5-83ba-919876543210"
+    assert alone.redact_value({"q": text, "password": "x"}) == {
+        "q": "[REDACTED:phone] a@b.com bc41d39a-1234-4de5-83ba-919876543210",
+        "password": "x",
+    }
+    from amund.otel_provider import _attr_config
+
+    assert not _attr_config("amund.user_id", alone).enabled_patterns
 
 
 def test_india_pii_defaults_and_opt_in_pack() -> None:
