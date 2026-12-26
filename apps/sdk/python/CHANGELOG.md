@@ -22,6 +22,9 @@ because they are released in lockstep. Expect the numbers to diverge.
 ### Security
 
 - Trace uploads no longer follow redirects, so a redirect cannot send your trace data to another host.
+- Indian Aadhaar numbers and PANs are now redacted by default. Aadhaar needs a valid check digit, but about 1 in 10
+  other 12-digit numbers pass it too. If that hits your own IDs, turn it off with `redaction_disabled_patterns=["aadhaar_in"]`,
+  and in your workspace's Redaction settings. UPI IDs are still not redacted by default.
 
 ## [0.13.9] — 2026-12-25
 

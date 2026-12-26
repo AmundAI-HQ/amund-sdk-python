@@ -16,7 +16,7 @@ Public surface (re-exported from ``amund._internal``):
   floor; the SDK rejects attempts to disable these at construction time so the
   failure mode is loud rather than silent).
 - ``DEFAULT_OFF_PATTERNS`` — keys that ship disabled by default
-  (``ip_address`` only at present).
+  (``ip_address`` and ``upi_in``).
 
 The hook point is in ``transport.BatchTransport.track`` (and equivalent
 record/span sites) — string leaves of the wire payload are walked and
@@ -25,6 +25,7 @@ redacted via ``RedactionConfig.redact_value``.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -148,9 +149,24 @@ _PATTERN_SOURCES: dict[str, str] = {
         r"(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
         r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}|[A-F0-9]{1,4})\b"
     ),
-    # India DPDP Act 2023 opt-in PII pack (default OFF).
-    "aadhaar_in": r"(?<!\d)[2-9]\d{3}(?:[ \-]\d{4}[ \-]\d{4}|\d{8})(?!\d)",
-    "pan_in": r"\b[A-Z]{5}[0-9]{4}[A-Z]\b",
+    # India DPDP Act 2023. Aadhaar and PAN are on by default, UPI is opt-in
+    # (amund-agile#324). Aadhaar needs a valid Verhoeff checksum (``_verhoeff_valid``).
+    # About 1 in 10 other 12-digit numbers pass it too, so a match may not be part of
+    # a longer id, a decimal, a longer dashed number, an account id in an ARN
+    # or three years in a row. [0-9], not \d: \d also takes
+    # digits of other scripts, which the checksum cannot read. Both patterns may
+    # follow an escaped line break, tab or character, as in JSON text.
+    "aadhaar_in": (
+        r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))(?<![0-9][.\-])"
+        r"(?!20[0-9]{2}[ \-]20[0-9]{2}[ \-]20[0-9]{2})"
+        r"[2-9][0-9]{3}(?:[ \-][0-9]{4}[ \-][0-9]{4}|[0-9]{8})"
+        r"(?![A-Za-z0-9_])(?![.\-][0-9])"
+    ),
+    # The 4th letter is the holder type (P person, C company, H family, F firm, ...).
+    "pan_in": (
+        r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))"
+        r"[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z](?![A-Za-z0-9_])"
+    ),
     "upi_in": (
         r"\b[A-Za-z0-9._-]+@(?:"
         r"ok(?:axis|hdfcbank|icici|sbi)|ybl|ibl|axl|paytm|upi|apl|pingpay|"
@@ -184,14 +200,14 @@ _PATTERN_SOURCES: dict[str, str] = {
         + r"(?:"
         + _NESTED_JSON_VALUE
         + r"|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|"
-        r"\2[^\"]*?(?<!\\)\2|\2[^\"]*$|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
+        r"\2[^\"]*?(?<!\\)\2|\2[^\"]*$|(?:\[REDACTED:[a-z_]+\]|[^\s\"',}\]])+)"
         r"|"
         # Branch 2: unquoted key (`password=hunter2`, `client_secret: abcd1234`,
         # `authorization: Bearer ...`). Bare `secret` requires `=`, because with
         # `:` it is more often a marker (`k8s-secret: mounted`) than an assignment.
         r"(?:(?:" + _SECRET_ASSIGNMENT_KEYS + r")\s*[=:]|\bsecret\s*=)"
         r"\s*" + _AUTH_SCHEME + r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|"
-        r"(\\+\")[^\"]*?(?<!\\)\3|\[REDACTED:[a-z_]+\]|[^\s\"',}\]]+)"
+        r"(\\+\")[^\"]*?(?<!\\)\3|(?:\[REDACTED:[a-z_]+\]|[^\s\"',}\]])+)"
     ),
 }
 
@@ -236,11 +252,11 @@ MANDATORY_PATTERNS: frozenset[str] = frozenset(
     {"api_key_prefixed", "jwt", "credit_card", "ssn_us"}
 )
 
-#: Opt-in India PII redaction pack (DPDP Act 2023).
+#: India PII pack (DPDP Act 2023). Aadhaar and PAN are also on by default.
 INDIA_PII_PATTERNS: frozenset[str] = frozenset({"aadhaar_in", "pan_in", "upi_in"})
 
 #: Patterns that ship disabled by default (opt-in).
-DEFAULT_OFF_PATTERNS: frozenset[str] = frozenset({"ip_address"}) | INDIA_PII_PATTERNS
+DEFAULT_OFF_PATTERNS: frozenset[str] = frozenset({"ip_address", "upi_in"})
 
 #: Cap on customer-supplied extra patterns (mirrors the server cap).
 MAX_EXTRA_PATTERNS: int = 10
@@ -532,7 +548,7 @@ def redact_string(s: str, config: RedactionConfig) -> str:
             if key == "credit_card":
                 shielded = compiled.sub(_credit_card_sub, shielded)
             elif key == "aadhaar_in":
-                shielded = compiled.sub(_aadhaar_sub, shielded)
+                shielded = _sub_aadhaar(shielded)
             elif key == "secret_assignment":
                 shielded = _redact_secret_containers(shielded, replacement)
                 shielded = compiled.sub(_secret_assignment_sub, shielded)
@@ -596,13 +612,53 @@ def _credit_card_sub(match: re.Match[str]) -> str:
     return raw
 
 
-def _aadhaar_sub(match: re.Match[str]) -> str:
-    """Replace the match only if its digit-only form passes Verhoeff."""
-    raw = match.group(0)
-    digits = "".join(ch for ch in raw if ch.isdigit())
-    if _verhoeff_valid(digits):
-        return _REPLACEMENTS["aadhaar_in"]
-    return raw
+_ARN_START = re.compile(r"arn:[^:\s]*:[^:\s]*:[^:\s]*:$")
+_BARE_MARKER = re.compile(
+    # The closing quote is optional: cut-off text must not be scanned again and again.
+    r'("[^"\\]*(?:\\.[^"\\]*)*"?)|[-+.0-9eE]{0,40}(\[REDACTED:[a-z_]+\])[-+.0-9eE]{0,40}'
+)
+
+
+def _is_json(text: str) -> bool:
+    try:
+        json.loads(text)
+    except (ValueError, RecursionError):
+        return False
+    return True
+
+
+def quote_markers(text: str) -> str:
+    """Make redacted JSON text readable again.
+
+    A marker that replaced a bare number has no quotes, and the server drops a payload
+    it cannot read. Text that is not JSON either way comes back as it was.
+    """
+    if _is_json(text):
+        return text
+    quoted = _BARE_MARKER.sub(lambda m: m[1] or f'"{m[2]}"', text)
+    return quoted if _is_json(quoted) else text
+
+
+def _sub_aadhaar(s: str) -> str:
+    """Replace the 12-digit matches that pass Verhoeff.
+
+    Not ``re.sub``: a year right before the number, as in
+    ``12/05/2001 2341 2345 1235``, must not hide it. An AWS account id inside an ARN
+    stays.
+    """
+    out: list[str] = []
+    kept = pos = 0
+    while match := _COMPILED["aadhaar_in"].search(s, pos):
+        if _verhoeff_valid(re.sub("[^0-9]", "", match[0])) and not _ARN_START.search(
+            s, max(0, match.start() - 80), match.start()
+        ):
+            out += (s[kept : match.start()], _REPLACEMENTS["aadhaar_in"])
+            kept = pos = match.end()
+        elif match[0][:2] == "20":
+            pos = match.start() + 4
+        else:
+            pos = match.end()
+    return "".join(out) + s[kept:]
 
 
 def _redact_secret_containers(s: str, replacement: str) -> str:

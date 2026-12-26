@@ -1,0 +1,215 @@
+{
+  "_comment": "Indian identifiers and look-alikes (amund-agile#324). Every value is made up. The server, the Python SDK and the TypeScript SDK must all produce expected_output with their default patterns. Keep the file identical in all three repos.",
+  "rows": [
+    {
+      "id": "aadhaar_spaced",
+      "input": "aadhaar 2341 2345 1235 on file",
+      "expected_output": "aadhaar [REDACTED:aadhaar] on file"
+    },
+    {
+      "id": "aadhaar_dashed",
+      "input": "aadhaar 2341-2345-1235",
+      "expected_output": "aadhaar [REDACTED:aadhaar]"
+    },
+    {
+      "id": "aadhaar_plain",
+      "input": "aadhaar 234123451235.",
+      "expected_output": "aadhaar [REDACTED:aadhaar]."
+    },
+    {
+      "id": "aadhaar_after_label",
+      "input": "Aadhaar No.2341 2345 1235",
+      "expected_output": "Aadhaar No.[REDACTED:aadhaar]"
+    },
+    {
+      "id": "aadhaar_in_json_text",
+      "input": "{\"aadhaar\":\"234123451235\",\"ok\":true}",
+      "expected_output": "{\"aadhaar\":\"[REDACTED:aadhaar]\",\"ok\":true}"
+    },
+    {
+      "id": "aadhaar_two_in_a_row",
+      "input": "2341 2345 1235 2341 2345 1235",
+      "expected_output": "[REDACTED:aadhaar] [REDACTED:aadhaar]"
+    },
+    {
+      "id": "aadhaar_after_hindi_letters",
+      "input": "आधार234123451235",
+      "expected_output": "आधार[REDACTED:aadhaar]"
+    },
+    {
+      "id": "pan_individual",
+      "input": "PAN ABCPE1234F",
+      "expected_output": "PAN [REDACTED:pan]"
+    },
+    {
+      "id": "pan_company",
+      "input": "pan=AAACB1234C, verified",
+      "expected_output": "pan=[REDACTED:pan], verified"
+    },
+    {
+      "id": "pan_in_json_text",
+      "input": "{\"pan\":\"ABCHE1234F\"}",
+      "expected_output": "{\"pan\":\"[REDACTED:pan]\"}"
+    },
+    {
+      "id": "both",
+      "input": "aadhaar 2341 2345 1235, PAN ABCPE1234F",
+      "expected_output": "aadhaar [REDACTED:aadhaar], PAN [REDACTED:pan]"
+    },
+    {
+      "id": "upi_is_opt_in",
+      "input": "upi user.name@okaxis",
+      "expected_output": "upi user.name@okaxis"
+    },
+    {
+      "id": "bad_checksum_plain",
+      "input": "order 234123451234",
+      "expected_output": "order 234123451234"
+    },
+    {
+      "id": "bad_checksum_spaced",
+      "input": "order 2341 2345 1234",
+      "expected_output": "order 2341 2345 1234"
+    },
+    {
+      "id": "starts_with_1",
+      "input": "order 134123451235",
+      "expected_output": "order 134123451235"
+    },
+    {
+      "id": "unicode_digits",
+      "input": "2३४५ ६७८९ ०१२३",
+      "expected_output": "2३४५ ६७८९ ०१२३"
+    },
+    {
+      "id": "inside_longer_number",
+      "input": "ref 12341234512359",
+      "expected_output": "ref 12341234512359"
+    },
+    {
+      "id": "inside_longer_dashed_number",
+      "input": "ref 1234-2341-2345-1235",
+      "expected_output": "ref 1234-2341-2345-1235"
+    },
+    {
+      "id": "decimal_fraction",
+      "input": "score 0.234123451235",
+      "expected_output": "score 0.234123451235"
+    },
+    {
+      "id": "number_with_decimals",
+      "input": "total 234123451235.75",
+      "expected_output": "total 234123451235.75"
+    },
+    {
+      "id": "trace_id",
+      "input": "trace 4bf92f3577b34da6a3ce929d0e0e4736",
+      "expected_output": "trace 4bf92f3577b34da6a3ce929d0e0e4736"
+    },
+    {
+      "id": "trace_id_with_12_digits",
+      "input": "trace ab234123451235cdef234123451235ab",
+      "expected_output": "trace ab234123451235cdef234123451235ab"
+    },
+    {
+      "id": "uuid",
+      "input": "id bc41d39b-d298-4de5-83ba-0c4576313225",
+      "expected_output": "id bc41d39b-d298-4de5-83ba-0c4576313225"
+    },
+    {
+      "id": "uuid_all_digit_tail",
+      "input": "id bc41d39b-d298-4de5-83ba-234123451235",
+      "expected_output": "id bc41d39b-d298-4de5-83ba-234123451235"
+    },
+    {
+      "id": "prefixed_id",
+      "input": "call_234123451235 txn234123451235",
+      "expected_output": "call_234123451235 txn234123451235"
+    },
+    {
+      "id": "timestamp_ms",
+      "input": "at 1766700000000",
+      "expected_output": "at 1766700000000"
+    },
+    {
+      "id": "timestamp_iso",
+      "input": "at 2026-12-25T10:20:30.123456Z",
+      "expected_output": "at 2026-12-25T10:20:30.123456Z"
+    },
+    {
+      "id": "version",
+      "input": "v2.3412.3451",
+      "expected_output": "v2.3412.3451"
+    },
+    {
+      "id": "token_counts",
+      "input": "input_tokens=4096 output_tokens=234123",
+      "expected_output": "input_tokens=4096 output_tokens=234123"
+    },
+    {
+      "id": "pan_bad_holder_letter",
+      "input": "code ABCDE1234F",
+      "expected_output": "code ABCDE1234F"
+    },
+    {
+      "id": "pan_lowercase",
+      "input": "code abcpe1234f",
+      "expected_output": "code abcpe1234f"
+    },
+    {
+      "id": "pan_inside_longer_code",
+      "input": "code XABCPE1234F9",
+      "expected_output": "code XABCPE1234F9"
+    },
+    {
+      "id": "uppercase_codes",
+      "input": "SKU ABCDE12345 HTTP404 GPT4O INV2026A",
+      "expected_output": "SKU ABCDE12345 HTTP404 GPT4O INV2026A"
+    },
+    {
+      "id": "aadhaar_after_escaped_newline",
+      "input": "{\"q\":\"Aadhaar:\\n2341 2345 1235\\nPAN:\\nABCPE1234F\"}",
+      "expected_output": "{\"q\":\"Aadhaar:\\n[REDACTED:aadhaar]\\nPAN:\\n[REDACTED:pan]\"}"
+    },
+    {
+      "id": "aadhaar_after_a_year",
+      "input": "DOB 12/05/2001 2341 2345 1235",
+      "expected_output": "DOB 12/05/2001 [REDACTED:aadhaar]"
+    },
+    {
+      "id": "pan_after_hindi_letters",
+      "input": "पैनABCPE1234Fहै",
+      "expected_output": "पैन[REDACTED:pan]है"
+    },
+    {
+      "id": "three_years",
+      "input": "Metric 2023 2024 2025",
+      "expected_output": "Metric 2023 2024 2025"
+    },
+    {
+      "id": "aws_account_in_arn",
+      "input": "arn:aws:iam::234123451235:role/x",
+      "expected_output": "arn:aws:iam::234123451235:role/x"
+    },
+    {
+      "id": "aadhaar_between_colons",
+      "input": "user:234123451235:profile",
+      "expected_output": "user:[REDACTED:aadhaar]:profile"
+    },
+    {
+      "id": "both_after_escaped_characters",
+      "input": "{\"q\":\"PAN\\u2014ABCPE1234F Aadhaar\\u20142341 2345 1235\"}",
+      "expected_output": "{\"q\":\"PAN\\u2014[REDACTED:pan] Aadhaar\\u2014[REDACTED:aadhaar]\"}"
+    },
+    {
+      "id": "pan_inside_password",
+      "input": "password=ABCPE1234F@123, next",
+      "expected_output": "[REDACTED:secret], next"
+    },
+    {
+      "id": "aadhaar_inside_password",
+      "input": "password: 234123451235#Ravi",
+      "expected_output": "[REDACTED:secret]"
+    }
+  ]
+}
