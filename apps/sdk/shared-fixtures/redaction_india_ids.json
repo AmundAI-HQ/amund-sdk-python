@@ -165,6 +165,31 @@
       "id": "uppercase_codes",
       "input": "SKU ABCDE12345 HTTP404 GPT4O INV2026A",
       "expected_output": "SKU ABCDE12345 HTTP404 GPT4O INV2026A"
+    },
+    {
+      "id": "aadhaar_after_escaped_newline",
+      "input": "{\"q\":\"Aadhaar:\\n2341 2345 1235\\nPAN:\\nABCPE1234F\"}",
+      "expected_output": "{\"q\":\"Aadhaar:\\n[REDACTED:aadhaar]\\nPAN:\\n[REDACTED:pan]\"}"
+    },
+    {
+      "id": "aadhaar_after_a_year",
+      "input": "DOB 12/05/2001 2341 2345 1235",
+      "expected_output": "DOB 12/05/2001 [REDACTED:aadhaar]"
+    },
+    {
+      "id": "pan_after_hindi_letters",
+      "input": "पैनABCPE1234Fहै",
+      "expected_output": "पैन[REDACTED:pan]है"
+    },
+    {
+      "id": "three_years",
+      "input": "Metric 2023 2024 2025",
+      "expected_output": "Metric 2023 2024 2025"
+    },
+    {
+      "id": "aws_account_in_arn",
+      "input": "arn:aws:iam::234123451235:role/x",
+      "expected_output": "arn:aws:iam::234123451235:role/x"
     }
   ]
 }

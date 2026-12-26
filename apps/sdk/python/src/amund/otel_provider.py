@@ -96,8 +96,10 @@ from amund._internal.answers import not_an_amund_answer
 from amund._internal.json_default import json_default
 from amund._internal.redaction import (
     DISABLED_CONFIG,
+    INDIA_PII_PATTERNS,
     SECRET_CONTAINER_RE,
     RedactionConfig,
+    is_json,
     redact_for_cut,
 )
 from amund._internal.run_state import RUN_ATTRIBUTES_KEY
@@ -206,28 +208,55 @@ def _iso_to_ns(value: str | None) -> int | None:
 # ---------------------------------------------------------------------------
 
 
+#: Ids that outcomes, threads and users are matched on. The server keeps them as sent,
+#: so an order number that looks like an Aadhaar number or a PAN must stay whole.
+_ID_ATTRS = ("amund.thread_id", "amund.user_id", "amund.process_id")
+
+
+def _attr_config(key: str, config: RedactionConfig) -> RedactionConfig:
+    """The patterns that apply to one span attribute."""
+    if key in _ID_ATTRS or key.startswith("amund.record_key."):
+        return replace(
+            config, enabled_patterns=config.enabled_patterns - INDIA_PII_PATTERNS
+        )
+    return config
+
+
 def _redact_attr_value(value: Any, config: RedactionConfig) -> Any:
     """Redact an OTel attribute value (scalar or homogeneous sequence)."""
     if isinstance(value, str):
-        if value[:1] in ("{", "[") and SECRET_CONTAINER_RE.search(value):
-            # A JSON payload: walk it, so everything under a key such as
-            # "credentials" goes. Matching that key in the text would replace
-            # only the opening brace and leave the contents behind.
+        redacted = _redact_text(value, config)
+        if redacted != value and value[:1] in ("{", "[") and not is_json(redacted):
+            # A number looked like personal data. Its marker has no quotes, and the
+            # server drops a payload it cannot read, so redact only the strings.
             with contextlib.suppress(ValueError, TypeError, RecursionError):
-                parsed = json.loads(value)
-                walked = config.redact_value(parsed)
-                if walked != parsed:
-                    value = json.dumps(walked, ensure_ascii=value.isascii())
-                config = replace(
-                    config,
-                    enabled_patterns=config.enabled_patterns - {"secret_assignment"},
+                return json.dumps(
+                    config.redact_value(json.loads(value)),
+                    ensure_ascii=value.isascii(),
                 )
-        return config.redact_string(value)
+        return redacted
     if isinstance(value, (list, tuple)):
         return type(value)(
             config.redact_string(v) if isinstance(v, str) else v for v in value
         )
     return value
+
+
+def _redact_text(value: str, config: RedactionConfig) -> str:
+    if value[:1] in ("{", "[") and SECRET_CONTAINER_RE.search(value):
+        # A JSON payload: walk it, so everything under a key such as
+        # "credentials" goes. Matching that key in the text would replace
+        # only the opening brace and leave the contents behind.
+        with contextlib.suppress(ValueError, TypeError, RecursionError):
+            parsed = json.loads(value)
+            walked = config.redact_value(parsed)
+            if walked != parsed:
+                value = json.dumps(walked, ensure_ascii=value.isascii())
+            config = replace(
+                config,
+                enabled_patterns=config.enabled_patterns - {"secret_assignment"},
+            )
+    return config.redact_string(value)
 
 
 def _redact_status(span: Any, config: RedactionConfig) -> None:
@@ -302,7 +331,7 @@ class _RedactingSpanExporter(SpanExporter):
                 # happen post-batch instead of per-attribute-set on the
                 # calling thread.
                 span._attributes = {  # noqa: SLF001
-                    key: _redact_attr_value(value, config)
+                    key: _redact_attr_value(value, _attr_config(key, config))
                     for key, value in attrs.items()
                 }
             for span in spans:

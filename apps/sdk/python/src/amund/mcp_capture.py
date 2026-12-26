@@ -25,7 +25,7 @@ from typing import Any
 
 from amund._internal import env as _env
 from amund._internal.errors import absorb_errors
-from amund._internal.redaction import RedactionConfig
+from amund._internal.redaction import RedactionConfig, is_json
 from amund.propagation import W3C_TRACEPARENT_HEADER, extract_traceparent
 
 #: Span metadata / attribute keys shared across Python SDK, TS SDK, and API.
@@ -167,10 +167,16 @@ def _serialize_redacted(
             enabled_patterns=redaction_config.enabled_patterns - {"secret_assignment"},
             extra_patterns=redaction_config.extra_patterns,
         )
-        serialized = post_config.redact_string(serialized)
+        text = post_config.redact_string(serialized)
     else:
-        serialized = redaction_config.redact_string(serialized)
-    return _truncate_utf8(serialized, max_bytes)
+        text = redaction_config.redact_string(serialized)
+    if not is_json(text):  # a number looked like personal data: redact only strings
+        text = json.dumps(
+            redaction_config.redact_value(json.loads(serialized)),
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    return _truncate_utf8(text, max_bytes)
 
 
 def _sanitize_task_str(

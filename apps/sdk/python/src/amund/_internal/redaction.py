@@ -25,6 +25,7 @@ redacted via ``RedactionConfig.redact_value``.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -151,15 +152,21 @@ _PATTERN_SOURCES: dict[str, str] = {
     # India DPDP Act 2023. Aadhaar and PAN are on by default, UPI is opt-in
     # (amund-agile#324). Aadhaar needs a valid Verhoeff checksum (``_verhoeff_valid``).
     # About 1 in 10 other 12-digit numbers pass it too, so a match may not be part of
-    # a longer id, a decimal or a longer dashed number. [0-9], not \d: \d also takes
-    # digits of other scripts, which the checksum cannot read.
+    # a longer id, a decimal, a longer dashed number, an account id in an ARN
+    # (":123456789012:") or three years in a row. [0-9], not \d: \d also takes
+    # digits of other scripts, which the checksum cannot read. Both patterns may
+    # follow an escaped line break or tab, as in JSON text.
     "aadhaar_in": (
-        r"(?<![A-Za-z0-9_])(?<![0-9][.\-])"
+        r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?<![0-9][.\-])"
+        r"(?!20[0-9]{2}[ \-]20[0-9]{2}[ \-]20[0-9]{2})"
         r"[2-9][0-9]{3}(?:[ \-][0-9]{4}[ \-][0-9]{4}|[0-9]{8})"
-        r"(?![A-Za-z0-9_])(?![.\-][0-9])"
+        r"(?![A-Za-z0-9_])(?![.\-][0-9])(?!(?<=:[0-9]{12}):)"
     ),
     # The 4th letter is the holder type (P person, C company, H family, F firm, ...).
-    "pan_in": r"\b[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z]\b",
+    "pan_in": (
+        r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))"
+        r"[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z](?![A-Za-z0-9_])"
+    ),
     "upi_in": (
         r"\b[A-Za-z0-9._-]+@(?:"
         r"ok(?:axis|hdfcbank|icici|sbi)|ybl|ibl|axl|paytm|upi|apl|pingpay|"
@@ -541,7 +548,7 @@ def redact_string(s: str, config: RedactionConfig) -> str:
             if key == "credit_card":
                 shielded = compiled.sub(_credit_card_sub, shielded)
             elif key == "aadhaar_in":
-                shielded = compiled.sub(_aadhaar_sub, shielded)
+                shielded = _sub_aadhaar(shielded)
             elif key == "secret_assignment":
                 shielded = _redact_secret_containers(shielded, replacement)
                 shielded = compiled.sub(_secret_assignment_sub, shielded)
@@ -605,13 +612,30 @@ def _credit_card_sub(match: re.Match[str]) -> str:
     return raw
 
 
-def _aadhaar_sub(match: re.Match[str]) -> str:
-    """Replace the match only if its digit-only form passes Verhoeff."""
-    raw = match.group(0)
-    digits = "".join(ch for ch in raw if ch.isdigit())
-    if _verhoeff_valid(digits):
-        return _REPLACEMENTS["aadhaar_in"]
-    return raw
+def is_json(text: str) -> bool:
+    """False once a marker has replaced a bare number: it has no quotes."""
+    try:
+        json.loads(text)
+    except (ValueError, RecursionError):
+        return False
+    return True
+
+
+def _sub_aadhaar(s: str) -> str:
+    """Replace the 12-digit matches that pass Verhoeff.
+
+    Not ``re.sub``: after a failed checksum the search goes on from the next group
+    of digits, so the year in ``12/05/2001 2341 2345 1235`` does not hide the number.
+    """
+    out: list[str] = []
+    kept = pos = 0
+    while match := _COMPILED["aadhaar_in"].search(s, pos):
+        if _verhoeff_valid(re.sub("[^0-9]", "", match[0])):
+            out += (s[kept : match.start()], _REPLACEMENTS["aadhaar_in"])
+            kept = pos = match.end()
+        else:
+            pos = match.start() + 4
+    return "".join(out) + s[kept:]
 
 
 def _redact_secret_containers(s: str, replacement: str) -> str:
