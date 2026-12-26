@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from amund._internal import diagnostics
+from amund._internal.answers import not_an_amund_answer
 from amund._internal.json_default import json_default
 from amund._internal.redaction import DISABLED_CONFIG, RedactionConfig
 from amund._version import __version__
@@ -451,6 +452,17 @@ class BatchTransport:
                 diagnostics.set_level(resp.headers.get("X-Amund-Diagnostics"))
 
             status = resp.status_code
+            misdirected = not_an_amund_answer(status, resp.headers)
+            if misdirected is not None:
+                diagnostics.record_drop(
+                    diagnostics.REASON_ENDPOINT_REJECTED,
+                    drop_category,
+                    drop_count,
+                    status=status,
+                    message=misdirected,
+                )
+                self._record_delivery_drop(drop_count, misdirected)
+                return
             if status < 400:
                 self._record_delivery_sent(drop_count)
                 return

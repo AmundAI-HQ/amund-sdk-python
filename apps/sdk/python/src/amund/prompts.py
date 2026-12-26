@@ -18,6 +18,8 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
+from amund._internal.answers import not_an_amund_answer
+
 #: Timeout for the single fetch request, in seconds.
 _FETCH_TIMEOUT_SECONDS = 5.0
 
@@ -100,6 +102,9 @@ def fetch_prompt(
             resp.headers.get("ETag") or if_none_match,
             not_modified=True,
         )
+    misdirected = not_an_amund_answer(resp.status_code, resp.headers)
+    if misdirected is not None:
+        raise PromptError(f"Prompt fetch {misdirected}.")
     if resp.status_code == 403:
         raise PromptAccessError(
             "This API key cannot fetch hosted prompts: it is missing the "
