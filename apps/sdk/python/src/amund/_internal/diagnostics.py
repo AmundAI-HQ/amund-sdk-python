@@ -365,6 +365,8 @@ def _drop_message(
         )
     if reason == REASON_QUOTA_REJECTED and message:
         return f"amund: Amund refused {quantity} {category}(s), now dropped. {message}"
+    if reason == REASON_ENDPOINT_REJECTED and message:
+        return f"amund: {quantity} {category}(s) dropped: {message}."
     return (
         f"amund: dropped {quantity} {category} ({reason}) — "
         f"{_REASON_HINTS.get(reason, 'telemetry is being lost')}"

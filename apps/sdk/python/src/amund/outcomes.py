@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from amund._internal.answers import NotAnAmundAnswerError, not_an_amund_answer
 from amund._version import __version__
 from amund.transport import _backoff_delay, _parse_retry_after
 
@@ -194,10 +195,10 @@ def _post_with_retry(
 
     Retries 5xx, 429 (honouring a capped ``Retry-After``) and transport
     errors, up to ``_MAX_POST_ATTEMPTS`` attempts and a total sleep budget of
-    ``_RETRY_SLEEP_BUDGET_SECONDS``. Other 4xx are never retried. On final
-    failure the status and the first 200 characters of the body are logged and
-    the error is raised. Safe because every event carries a fixed ``event_id``
-    the server dedups on.
+    ``_RETRY_SLEEP_BUDGET_SECONDS``. Other 4xx, redirects and web pages are never
+    retried. On final failure the status and the first 200 characters of the body
+    are logged and the error is raised. Safe because every event carries a fixed
+    ``event_id`` the server dedups on.
     """
     slept = 0.0
     for attempt in range(1, _MAX_POST_ATTEMPTS + 1):
@@ -213,6 +214,12 @@ def _post_with_retry(
                 )
                 raise
         else:
+            misdirected = not_an_amund_answer(resp.status_code, resp.headers)
+            if misdirected is not None:
+                # Logged once, by the caller's absorb_errors.
+                raise NotAnAmundAnswerError(
+                    f"{misdirected}. This request was not saved."
+                )
             if resp.is_success:
                 return resp
             if not _is_retryable_status(resp.status_code) or (

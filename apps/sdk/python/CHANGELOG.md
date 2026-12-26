@@ -11,6 +11,16 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A sign-in page or proxy in front of Amund no longer looks like a successful send.** A redirect or a web page used to
+  count traces and logs as sent. They are now counted as dropped, with a warning that says what came back.
+  `record_outcome_by_key()` still returns `None` and `get_prompt()` raises `PromptError`, both with the same plain reason.
+
+### Security
+
+- Trace uploads no longer follow redirects, so a redirect cannot send your trace data to another host.
+
 ## [0.13.9] — 2026-12-25
 
 ### Security

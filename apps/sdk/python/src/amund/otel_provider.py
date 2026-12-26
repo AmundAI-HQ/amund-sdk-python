@@ -92,6 +92,7 @@ from opentelemetry.trace import (
 )
 
 from amund._internal.agent_name import env_service_name
+from amund._internal.answers import not_an_amund_answer
 from amund._internal.json_default import json_default
 from amund._internal.redaction import (
     DISABLED_CONFIG,
@@ -335,7 +336,8 @@ def _drop_reason(status: int | None, attempts: int) -> str:
         return diagnostics.REASON_QUOTA_REJECTED
     if status in (401, 403):
         return diagnostics.REASON_AUTH_REJECTED
-    if status is not None and 400 <= status < 500:
+    # Below 400 is a redirect or web page: ``_StatusRecordingSession.misdirected``.
+    if status is not None and status < 500:
         return diagnostics.REASON_ENDPOINT_REJECTED
     # 5xx and network faults: the stock exporter retries these, so reaching a
     # terminal FAILURE means the retry budget was spent — unless it gave up on
@@ -406,8 +408,8 @@ class _StatusRecordingSession(requests.Session):
     The session is the one seam every supported version shares: ``session=`` is
     a public constructor argument since before 1.27, and every version sends
     through ``Session.request`` (1.27-1.44 via ``session.post``, 1.45+ via its
-    requests transport). ``request`` is called once per attempt and returns the
-    final response after redirects, so it is the right place to count.
+    requests transport). ``request`` is called once per attempt, so it is the
+    right place to count. It never follows a redirect.
 
     A connection error raises out of ``super().request`` before a status is
     recorded, so the status stays None and the drop keeps its "could not
@@ -430,6 +432,9 @@ class _StatusRecordingSession(requests.Session):
         state.status = None
         state.retry_after = None
         state.timed_out = False
+        state.misdirected = None
+        # amund-agile#661: a redirect would carry the spans to another host.
+        kwargs["allow_redirects"] = False
         limit, answer = kwargs.get("timeout"), self.answer_timeout
         if answer is not None and isinstance(limit, (int, float)):
             # requests takes (connect, read). Connecting and the exporter's retry
@@ -447,6 +452,10 @@ class _StatusRecordingSession(requests.Session):
                 (getattr(response, "headers", None) or {}).get("Retry-After")
             )
             state.refusal = _refusal_message(response)
+        elif state.status is not None:
+            state.misdirected = not_an_amund_answer(
+                state.status, getattr(response, "headers", None) or {}
+            )
         return response
 
 
@@ -539,6 +548,7 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
             state.status = None
             state.retry_after = None
             state.timed_out = False
+            state.misdirected = None
             try:
                 result = super().export(spans)
             except requests.exceptions.RequestException:
@@ -546,6 +556,10 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
                 # export(); BatchSpanProcessor then logs it and drops the
                 # batch uncounted. Treat it as the failed send it is.
                 logger.debug("amund: OTLP export raised", exc_info=True)
+                result = SpanExportResult.FAILURE
+                break
+            if getattr(state, "misdirected", None):
+                # The stock exporter counts any status below 400 as delivered.
                 result = SpanExportResult.FAILURE
                 break
             if result is SpanExportResult.SUCCESS:
@@ -606,8 +620,11 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
         status = getattr(state, "status", None)
         reason = _drop_reason(status, getattr(state, "attempts", 0))
         timed_out = getattr(state, "timed_out", False)
+        misdirected = getattr(state, "misdirected", None)
         if self._delivery is not None:
-            if status:
+            if misdirected:
+                error = misdirected
+            elif status:
                 error = f"HTTP {status}"
             elif timed_out:
                 error = "timed out (may have been received)"
@@ -625,7 +642,7 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
                 len(spans),
                 status=status,
                 timed_out=timed_out,
-                message=getattr(state, "refusal", None),
+                message=misdirected or getattr(state, "refusal", None),
             )
         except Exception:  # noqa: BLE001 — counting must never break export
             logger.debug("amund: export-drop accounting failed", exc_info=True)
