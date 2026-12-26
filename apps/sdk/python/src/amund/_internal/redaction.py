@@ -25,6 +25,7 @@ redacted via ``RedactionConfig.redact_value``.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -541,6 +542,28 @@ def redact_record_key(value: str, config: RedactionConfig) -> str:
     secrets and the customer's own patterns.
     """
     return redact_string(value, config, keep_bare_ten_digits=True)
+
+
+_MARKER_RE = re.compile(r"\[REDACTED:([a-z_]+)\]")
+_USER_ID_CODE_PREFIX = "amund-uid:v1:"
+
+
+def redact_user_id(value: str, config: RedactionConfig) -> str:
+    """Redact a user ID, sending one that is an email or phone number as a code.
+
+    ``[REDACTED:email]`` would make every customer the same person. The code is a
+    hash of the whole ID, and Amund hashes it again with a secret key before
+    storing it. An ID with any other marker (card, SSN, secret, the customer's own
+    pattern) keeps it.
+    """
+    redacted = redact_string(value, config)
+    # Already replaced before it reached us: a code could not be traced to a person.
+    if _MARKER_RE.search(value):
+        return redacted
+    if redacted == value or not set(_MARKER_RE.findall(redacted)) <= {"email", "phone"}:
+        return redacted
+    digest = hashlib.sha256(value.strip().encode("utf-8", "surrogatepass"))
+    return _USER_ID_CODE_PREFIX + digest.hexdigest()
 
 
 def redact_string(
