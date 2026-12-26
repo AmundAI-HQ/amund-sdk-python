@@ -31,17 +31,26 @@ def _export(**attributes: str) -> dict:
     return dict(inner.get_finished_spans()[0].attributes)
 
 
-@pytest.mark.parametrize("number", [int(AADHAAR), 4155552671])
-def test_a_number_that_looks_like_an_id_keeps_the_payload_readable(number: int) -> None:
+@pytest.mark.parametrize(
+    ("number", "marker"),
+    [
+        (int(AADHAAR), "[REDACTED:aadhaar]"),
+        (4155552671, "[REDACTED:phone]"),
+        (4111111111111111, "[REDACTED:credit_card]"),
+    ],
+)
+def test_a_redacted_number_keeps_the_payload_readable(number: int, marker: str) -> None:
     payload = {
         "order": number,
+        "a@b.com": 1,
         "text": f"aadhaar {AADHAAR}",
         "password": "hunter2",  # pragma: allowlist secret
         "n": 2**60 + 1,
     }
     for extra in ({}, {"credentials": {"user": "u"}}):
         out = json.loads(_export(x=json.dumps(payload | extra))["x"])
-        assert out["order"] == number
+        assert out["order"] == marker
+        assert "a@b.com" not in out
         assert out["n"] == 2**60 + 1
         assert out["text"] == "aadhaar [REDACTED:aadhaar]"
         assert "hunter2" not in json.dumps(out)
@@ -49,7 +58,12 @@ def test_a_number_that_looks_like_an_id_keeps_the_payload_readable(number: int) 
     text, _ = _serialize_redacted(
         payload, redaction_config=RedactionConfig.build(), max_bytes=4096
     )
-    assert json.loads(text)["order"] == number
+    assert json.loads(text)["order"] == marker
+
+
+def test_text_that_cannot_be_repaired_stays_redacted() -> None:
+    cut = f'{{"a": {AADHAAR}, "b": "cut off'
+    assert _export(x=cut)["x"] == cut.replace(AADHAAR, "[REDACTED:aadhaar]")
 
 
 @pytest.mark.parametrize("value", [AADHAAR, PAN])
@@ -59,6 +73,7 @@ def test_ids_that_are_matched_on_stay_whole(value: str) -> None:
         "amund.thread_id": value,
         "amund.user_id": value,
         "amund.process_id": value,
+        "amund.user_metadata": json.dumps({"customer_id": value}),
     }
     assert _export(**ids) == ids
     assert value not in _export(**{"amund.outcome.label": f"id {value}"}).values()

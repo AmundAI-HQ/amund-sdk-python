@@ -153,18 +153,18 @@ _PATTERN_SOURCES: dict[str, str] = {
     # (amund-agile#324). Aadhaar needs a valid Verhoeff checksum (``_verhoeff_valid``).
     # About 1 in 10 other 12-digit numbers pass it too, so a match may not be part of
     # a longer id, a decimal, a longer dashed number, an account id in an ARN
-    # (":123456789012:") or three years in a row. [0-9], not \d: \d also takes
+    # or three years in a row. [0-9], not \d: \d also takes
     # digits of other scripts, which the checksum cannot read. Both patterns may
-    # follow an escaped line break or tab, as in JSON text.
+    # follow an escaped line break, tab or character, as in JSON text.
     "aadhaar_in": (
-        r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?<![0-9][.\-])"
+        r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))(?<![0-9][.\-])"
         r"(?!20[0-9]{2}[ \-]20[0-9]{2}[ \-]20[0-9]{2})"
         r"[2-9][0-9]{3}(?:[ \-][0-9]{4}[ \-][0-9]{4}|[0-9]{8})"
-        r"(?![A-Za-z0-9_])(?![.\-][0-9])(?!(?<=:[0-9]{12}):)"
+        r"(?![A-Za-z0-9_])(?![.\-][0-9])"
     ),
     # The 4th letter is the holder type (P person, C company, H family, F firm, ...).
     "pan_in": (
-        r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))"
+        r"(?:(?<![A-Za-z0-9_])|(?<=\\[nrt])|(?<=\\u[0-9a-fA-F]{4}))"
         r"[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z](?![A-Za-z0-9_])"
     ),
     "upi_in": (
@@ -612,8 +612,13 @@ def _credit_card_sub(match: re.Match[str]) -> str:
     return raw
 
 
-def is_json(text: str) -> bool:
-    """False once a marker has replaced a bare number: it has no quotes."""
+_ARN_START = re.compile(r"arn:[^:\s]*:[^:\s]*:[^:\s]*:$")
+_BARE_MARKER = re.compile(
+    r'("(?:\\.|[^"\\])*")|[-+.0-9eE]{0,40}(\[REDACTED:[a-z_]+\])[-+.0-9eE]{0,40}'
+)
+
+
+def _is_json(text: str) -> bool:
     try:
         json.loads(text)
     except (ValueError, RecursionError):
@@ -621,20 +626,37 @@ def is_json(text: str) -> bool:
     return True
 
 
+def quote_markers(text: str) -> str:
+    """Make redacted JSON text readable again.
+
+    A marker that replaced a bare number has no quotes, and the server drops a payload
+    it cannot read. Text that is not JSON either way comes back as it was.
+    """
+    if _is_json(text):
+        return text
+    quoted = _BARE_MARKER.sub(lambda m: m[1] or f'"{m[2]}"', text)
+    return quoted if _is_json(quoted) else text
+
+
 def _sub_aadhaar(s: str) -> str:
     """Replace the 12-digit matches that pass Verhoeff.
 
-    Not ``re.sub``: after a failed checksum the search goes on from the next group
-    of digits, so the year in ``12/05/2001 2341 2345 1235`` does not hide the number.
+    Not ``re.sub``: a year right before the number, as in
+    ``12/05/2001 2341 2345 1235``, must not hide it. An AWS account id inside an ARN
+    stays.
     """
     out: list[str] = []
     kept = pos = 0
     while match := _COMPILED["aadhaar_in"].search(s, pos):
-        if _verhoeff_valid(re.sub("[^0-9]", "", match[0])):
+        if _verhoeff_valid(re.sub("[^0-9]", "", match[0])) and not _ARN_START.search(
+            s, max(0, match.start() - 80), match.start()
+        ):
             out += (s[kept : match.start()], _REPLACEMENTS["aadhaar_in"])
             kept = pos = match.end()
-        else:
+        elif match[0][:2] == "20":
             pos = match.start() + 4
+        else:
+            pos = match.end()
     return "".join(out) + s[kept:]
 
 

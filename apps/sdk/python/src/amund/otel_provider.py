@@ -99,7 +99,7 @@ from amund._internal.redaction import (
     INDIA_PII_PATTERNS,
     SECRET_CONTAINER_RE,
     RedactionConfig,
-    is_json,
+    quote_markers,
     redact_for_cut,
 )
 from amund._internal.run_state import RUN_ATTRIBUTES_KEY
@@ -208,9 +208,14 @@ def _iso_to_ns(value: str | None) -> int | None:
 # ---------------------------------------------------------------------------
 
 
-#: Ids that outcomes, threads and users are matched on. The server keeps them as sent,
-#: so an order number that looks like an Aadhaar number or a PAN must stay whole.
-_ID_ATTRS = ("amund.thread_id", "amund.user_id", "amund.process_id")
+#: Ids and labels that outcomes, threads and users are matched on. The server keeps
+#: them as sent, so an order number that looks like an Aadhaar or a PAN stays whole.
+_ID_ATTRS = (
+    "amund.thread_id",
+    "amund.user_id",
+    "amund.process_id",
+    "amund.user_metadata",
+)
 
 
 def _attr_config(key: str, config: RedactionConfig) -> RedactionConfig:
@@ -226,14 +231,8 @@ def _redact_attr_value(value: Any, config: RedactionConfig) -> Any:
     """Redact an OTel attribute value (scalar or homogeneous sequence)."""
     if isinstance(value, str):
         redacted = _redact_text(value, config)
-        if redacted != value and value[:1] in ("{", "[") and not is_json(redacted):
-            # A number looked like personal data. Its marker has no quotes, and the
-            # server drops a payload it cannot read, so redact only the strings.
-            with contextlib.suppress(ValueError, TypeError, RecursionError):
-                return json.dumps(
-                    config.redact_value(json.loads(value)),
-                    ensure_ascii=value.isascii(),
-                )
+        if redacted != value and value[:1] in ("{", "["):
+            return quote_markers(redacted)
         return redacted
     if isinstance(value, (list, tuple)):
         return type(value)(

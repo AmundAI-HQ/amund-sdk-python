@@ -190,6 +190,16 @@
       "id": "aws_account_in_arn",
       "input": "arn:aws:iam::234123451235:role/x",
       "expected_output": "arn:aws:iam::234123451235:role/x"
+    },
+    {
+      "id": "aadhaar_between_colons",
+      "input": "user:234123451235:profile",
+      "expected_output": "user:[REDACTED:aadhaar]:profile"
+    },
+    {
+      "id": "both_after_escaped_characters",
+      "input": "{\"q\":\"PAN\\u2014ABCPE1234F Aadhaar\\u20142341 2345 1235\"}",
+      "expected_output": "{\"q\":\"PAN\\u2014[REDACTED:pan] Aadhaar\\u2014[REDACTED:aadhaar]\"}"
     }
   ]
 }
