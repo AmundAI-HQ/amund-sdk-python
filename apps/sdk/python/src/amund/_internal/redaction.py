@@ -522,7 +522,30 @@ DISABLED_CONFIG: RedactionConfig = RedactionConfig(
 # ---------------------------------------------------------------------------
 
 
-def redact_string(s: str, config: RedactionConfig) -> str:
+_BARE_TEN_DIGITS_RE = re.compile(r"[0-9]{10}")
+
+
+def _keep_bare_ten_digits(match: re.Match[str]) -> str:
+    text = match.group(0)
+    if _BARE_TEN_DIGITS_RE.fullmatch(text):
+        return text
+    return _REPLACEMENTS["phone_us"]
+
+
+def redact_record_key(value: str, config: RedactionConfig) -> str:
+    """Redact a record key value, leaving a plain 10-digit number as it is.
+
+    Order numbers look exactly like US phone numbers, and replacing them turned
+    different orders into the same text. Everything else is still removed: phone
+    numbers written with ``+``, spaces or punctuation, cards, SSNs, emails,
+    secrets and the customer's own patterns.
+    """
+    return redact_string(value, config, keep_bare_ten_digits=True)
+
+
+def redact_string(
+    s: str, config: RedactionConfig, *, keep_bare_ten_digits: bool = False
+) -> str:
     """Apply ``config``'s enabled patterns to ``s``, returning the redacted
     string.
 
@@ -549,6 +572,8 @@ def redact_string(s: str, config: RedactionConfig) -> str:
                 shielded = compiled.sub(_credit_card_sub, shielded)
             elif key == "aadhaar_in":
                 shielded = _sub_aadhaar(shielded)
+            elif key == "phone_us" and keep_bare_ten_digits:
+                shielded = compiled.sub(_keep_bare_ten_digits, shielded)
             elif key == "secret_assignment":
                 shielded = _redact_secret_containers(shielded, replacement)
                 shielded = compiled.sub(_secret_assignment_sub, shielded)

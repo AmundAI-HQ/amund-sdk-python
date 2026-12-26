@@ -11,6 +11,13 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A 10-digit order number in a record key is now sent as it is.** Redaction took most 10-digit numbers for US phone
+  numbers, so different orders reached Amund as the same `[REDACTED:phone]` and results could not be matched to runs.
+  Phone numbers written with `+`, spaces or punctuation are still removed, as are cards, US Social Security numbers,
+  emails, secrets and your own patterns. If one of those changes a record key, the SDK now warns once and names the key type.
+
 ## [0.13.10] — 2026-12-26
 
 ### Fixed
