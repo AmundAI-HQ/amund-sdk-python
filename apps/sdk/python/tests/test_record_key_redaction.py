@@ -1,4 +1,4 @@
-"""Record keys keep plain 10-digit numbers. Cases are shared with TypeScript."""
+"""Record keys keep order numbers. Cases are shared with TypeScript."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from amund import otel_provider
-from amund._internal.redaction import RedactionConfig
+from amund._internal.redaction import RedactionConfig, redact_event
 
 CASES = json.loads(
     (Path(__file__).parent / "fixtures" / "record_key_redaction_cases.json").read_text()
@@ -58,6 +58,22 @@ def test_a_secret_and_a_custom_pattern_are_still_removed():
 @pytest.mark.parametrize("attr", ["amund.input", "amund.user_id", "amund.process_id"])
 def test_the_same_number_elsewhere_is_still_removed(attr):
     assert _sent({attr: "4155552671"})[attr] == "[REDACTED:phone]"
+
+
+def test_a_long_number_elsewhere_still_gets_the_plain_card_check():
+    assert _sent({"amund.input": "5712345678903"}) == {
+        "amund.input": "[REDACTED:credit_card]"
+    }
+
+
+def test_the_json_transport_uses_the_same_rules():
+    keys = {v: v for v in (*CASES["sent_as_is"], *CASES["changed"])}
+    trace = {"record_keys": {**keys, "n": 7}, "outcome": "call 4155552671"}
+    event = {"traces": [{"trace": trace, "spans": []}, {"trace": {"agent": "a"}}]}
+    sent = redact_event(event, RedactionConfig.build())["traces"][0]["trace"]
+    assert sent["outcome"] == "call [REDACTED:phone]"
+    assert sent["record_keys"].pop("n") == 7
+    assert sent["record_keys"] == {v: _sent({KEY: v})[KEY] for v in keys}
 
 
 def test_it_warns_once_per_key_type_without_the_value(caplog):
