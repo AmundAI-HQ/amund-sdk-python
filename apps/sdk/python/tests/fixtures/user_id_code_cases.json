@@ -1,0 +1,18 @@
+{
+  "code": [
+    "a@b.com",
+    " a@b.com ",
+    "A@b.com",
+    "4155552671",
+    "+919876543210",
+    "cust 4155552671",
+    "José a@b.com"
+  ],
+  "sent_as_is": ["user_42", "7f9c2ba4-e88f-4a27-b1a5-2f3e3a1c9d10", "123456789"],
+  "marker": {
+    "4539578763621486": "credit_card",
+    "536-22-8145": "ssn",
+    "a@b.com 536-22-8145": "ssn",
+    "[REDACTED:email] 4155552671": "phone"
+  }
+}

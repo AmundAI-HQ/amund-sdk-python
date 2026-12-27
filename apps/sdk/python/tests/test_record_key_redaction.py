@@ -55,7 +55,7 @@ def test_a_secret_and_a_custom_pattern_are_still_removed():
     assert _sent({KEY: "4155552671"}, config)[KEY] == "[REDACTED:custom]"
 
 
-@pytest.mark.parametrize("attr", ["amund.input", "amund.user_id", "amund.process_id"])
+@pytest.mark.parametrize("attr", ["amund.input", "amund.process_id"])
 def test_the_same_number_elsewhere_is_still_removed(attr):
     assert _sent({attr: "4155552671"})[attr] == "[REDACTED:phone]"
 

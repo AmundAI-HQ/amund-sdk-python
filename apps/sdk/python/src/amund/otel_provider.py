@@ -102,6 +102,7 @@ from amund._internal.redaction import (
     quote_markers,
     redact_for_cut,
     redact_record_key,
+    redact_user_id,
 )
 from amund._internal.run_state import RUN_ATTRIBUTES_KEY
 from amund._internal.span_ids import otel_span_id_for
@@ -301,7 +302,13 @@ _MAX_RECORD_KEY_WARNINGS = 20
 
 
 def _redact_attr(key: str, value: Any, config: RedactionConfig) -> Any:
-    """Redact one span attribute. Record keys keep a plain 10-digit number."""
+    """Redact one span attribute.
+
+    Record keys keep a plain 10-digit number. A user ID that is an email or phone
+    number becomes a code.
+    """
+    if key == "amund.user_id" and isinstance(value, str):
+        return redact_user_id(value, _attr_config(key, config))
     if not (key.startswith(_RECORD_KEY_ATTR_PREFIX) and isinstance(value, str)):
         return _redact_attr_value(value, _attr_config(key, config))
     redacted = redact_record_key(value, _attr_config(key, config))
