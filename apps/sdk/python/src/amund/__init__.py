@@ -398,7 +398,8 @@ def init(
         redaction_extra_patterns: Customer-supplied regex strings (max 10
             patterns, each ≤ 256 chars). Each must compile via ``re.compile``
             or ``ValueError`` is raised. Matches are replaced with
-            ``[REDACTED:custom]``.
+            ``[REDACTED:custom]``. The key ``phone_in`` (Indian mobiles without
+            +91) or ``upi_in`` (UPI IDs) turns on that built-in pattern.
         source: Internal-use resource-level tag. Amund's own dogfood
             emitters (``copilot``, ``investigator``, ``refagent``, ``ui-bot``)
             set this so dashboards can keep synthetic baselines from
