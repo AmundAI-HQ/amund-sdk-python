@@ -12,6 +12,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from amund import otel_provider
+from amund._internal import redaction
 from amund._internal.redaction import RedactionConfig, redact_event
 
 CASES = json.loads(
@@ -22,9 +23,9 @@ KEY = "amund.record_key.order_id"
 
 @pytest.fixture(autouse=True)
 def _fresh_warnings():
-    otel_provider._warned_record_key_types.clear()
+    redaction._warned_record_key_types.clear()
     yield
-    otel_provider._warned_record_key_types.clear()
+    redaction._warned_record_key_types.clear()
 
 
 def _sent(attrs, config=None):
