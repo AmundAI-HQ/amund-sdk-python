@@ -11,6 +11,16 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Order numbers in record keys are no longer mistaken for phone or card numbers.** Redaction took most 10-digit numbers
+  for US phone numbers and about 1 in 10 numbers of 13 to 19 digits for cards, so different orders reached Amund as the
+  same `[REDACTED:phone]` or `[REDACTED:credit_card]` and results could not be matched to runs. In a record key, a plain
+  10-digit number and an Amazon order number (`123-1234567-1234567`) are now sent as they are, and a long number is
+  removed only if it also has the prefix and length of a real card. Phone numbers written with `+`, spaces or punctuation
+  are still removed, as are US Social Security numbers, emails, secrets and your own patterns. If one of those changes a
+  record key, the SDK now warns once and names the key type.
+
 ## [0.13.11] — 2026-12-26
 
 ### Security

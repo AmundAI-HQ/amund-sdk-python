@@ -16,7 +16,7 @@ import httpx
 from amund._internal import diagnostics
 from amund._internal.answers import not_an_amund_answer
 from amund._internal.json_default import json_default
-from amund._internal.redaction import DISABLED_CONFIG, RedactionConfig
+from amund._internal.redaction import DISABLED_CONFIG, RedactionConfig, redact_event
 from amund._version import __version__
 from amund.queue import SHUTDOWN, TelemetryQueue
 
@@ -227,7 +227,7 @@ class BatchTransport:
             self._record_delivery_drop(1, "shutdown_drop")
             return False
         try:
-            redacted = self._redaction_config.redact_value(event)
+            redacted = redact_event(event, self._redaction_config)
             accepted = self._queue.put(redacted)
             if accepted:
                 with self._stats_lock:
