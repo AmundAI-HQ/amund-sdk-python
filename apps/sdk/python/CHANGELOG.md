@@ -24,10 +24,9 @@ because they are released in lockstep. Expect the numbers to diverge.
 ### Security
 
 - **IDs in runs sent as JSON are redacted by the same rules as other runs.** This affects only processes that set
-  `AMUND_LEGACY_TRANSPORT=1`. A `user_id` that is an email or phone number is now sent as a code, not as
-  `[REDACTED:email]`, which made every such user look like one person. Personal data in `user_metadata` names is removed,
-  not only in the values. IDs passed as numbers are checked too. Values that look like an Aadhaar number or a PAN are
-  now kept in these ID fields and in `user_metadata`, because order numbers can look the same.
+  `AMUND_LEGACY_TRANSPORT=1`. Personal data in `user_metadata` names is removed, not only in the values. IDs passed as
+  numbers are checked too. Values that look like an Aadhaar number or a PAN are now kept in these ID fields and in
+  `user_metadata`, because order numbers can look the same.
 
 ## [0.13.11] — 2026-12-26
 

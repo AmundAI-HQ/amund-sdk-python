@@ -26,7 +26,6 @@ redacted via ``RedactionConfig.redact_value``.
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import json
 import logging
 import re
@@ -593,28 +592,6 @@ def redact_record_key(value: str, config: RedactionConfig) -> str:
     return redact_string(value, config, record_key=True)
 
 
-_MARKER_RE = re.compile(r"\[REDACTED:([a-z_]+)\]")
-_USER_ID_CODE_PREFIX = "amund-uid:v1:"
-
-
-def redact_user_id(value: str, config: RedactionConfig) -> str:
-    """Redact a user ID, sending one that is an email or phone number as a code.
-
-    ``[REDACTED:email]`` would make every customer the same person. The code is a
-    hash of the whole ID, and Amund hashes it again with a secret key before
-    storing it. An ID with any other marker (card, SSN, secret, the customer's own
-    pattern) keeps it.
-    """
-    redacted = redact_string(value, config)
-    # Already replaced before it reached us: a code could not be traced to a person.
-    if _MARKER_RE.search(value):
-        return redacted
-    if redacted == value or not set(_MARKER_RE.findall(redacted)) <= {"email", "phone"}:
-        return redacted
-    digest = hashlib.sha256(value.strip().encode("utf-8", "surrogatepass"))
-    return _USER_ID_CODE_PREFIX + digest.hexdigest()
-
-
 def id_config(config: RedactionConfig) -> RedactionConfig:
     """The patterns for ID fields: an order number can look like an Aadhaar or a PAN."""
     return replace(
@@ -685,15 +662,11 @@ def redact_event(event: Any, config: RedactionConfig) -> Any:
 def _redact_trace_ids(trace: dict[str, Any], config: RedactionConfig) -> dict[str, Any]:
     """The ID fields of one trace, redacted from the values the caller set."""
     out: dict[str, Any] = {}
-    for name, redact in (
-        ("user_id", redact_user_id),
-        ("thread_id", redact_attr_text),
-        ("process_id", redact_attr_text),
-    ):
+    for name in ("user_id", "thread_id", "process_id"):
         value = trace.get(name)
         if value is not None:
             text = str(value)  # a caller can pass a number
-            changed = redact(text, config)
+            changed = redact_attr_text(text, config)
             out[name] = value if changed == text else changed
     metadata = trace.get("user_metadata")
     if metadata and isinstance(metadata, dict):

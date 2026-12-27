@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 from pathlib import Path
@@ -18,25 +17,21 @@ from amund._internal import redaction
 from amund._internal.redaction import RedactionConfig, redact_event
 from amund.transport import BatchTransport
 
-FIXTURES = Path(__file__).parent / "fixtures"
-USER_IDS = json.loads((FIXTURES / "user_id_code_cases.json").read_text())
-RECORD_KEYS = json.loads((FIXTURES / "record_key_redaction_cases.json").read_text())
+RECORD_KEYS = json.loads(
+    (Path(__file__).parent / "fixtures" / "record_key_redaction_cases.json").read_text()
+)
 AADHAAR = "234567890124"  # fabricated, valid check digit
 
 
-def _code(value):
-    return "amund-uid:v1:" + hashlib.sha256(value.encode()).hexdigest()
-
-
 VALUES = [
-    *USER_IDS["code"],
-    *USER_IDS["sent_as_is"],
-    *USER_IDS["marker"],
     *RECORD_KEYS["sent_as_is"],
     *RECORD_KEYS["changed"],
     AADHAAR,
     "ABCPE1234F",  # PAN format, fabricated
-    _code("a@b.com"),
+    "user_42",
+    "José a@b.com",
+    "+919876543210",
+    "a@b.com 536-22-8145",
     "ghp_" + "a1B2" * 9,  # fabricated
     '{"credentials": {"a": "b"}}',
 ]
@@ -123,7 +118,7 @@ def test_an_email_after_a_line_break_is_removed_from_user_metadata():
 
 def test_an_id_passed_as_a_number_is_redacted_and_a_harmless_one_stays_a_number():
     sent = _as_json({"user_id": 4155552671, "thread_id": 42})
-    assert sent == {"user_id": _code("4155552671"), "thread_id": 42}
+    assert sent == {"user_id": "[REDACTED:phone]", "thread_id": 42}
 
 
 def test_the_callers_event_is_not_changed():
@@ -156,5 +151,5 @@ def test_a_waiting_run_sends_redacted_ids_in_both_messages(monkeypatch):
     traces = [e["traces"][0]["trace"] for e in queued]
     assert len(traces) == 2
     for trace in traces:
-        assert trace["user_id"] == _code("a@b.com")
+        assert trace["user_id"] == "[REDACTED:email]"
         assert trace["thread_id"] == "[REDACTED:email]"
