@@ -446,7 +446,11 @@ amund.init(
 - `redaction_extra_patterns` accepts up to 10 customer regex strings
   (each ≤ 256 chars). Each must compile via `re.compile()`; matches are
   replaced with `[REDACTED:custom]`. Built-in patterns run before extra
-  patterns, so a custom regex sees the already-redacted text.
+  patterns, so a custom regex sees the already-redacted text. Add
+  `"phone_in"` (Indian mobiles without +91, such as `98765 43210`),
+  `"upi_in"` (UPI IDs) or `"ip_address"` to the list to turn on those
+  built-in patterns. They
+  are off by default and don't count towards the 10.
 
 ### What is NOT touched
 
