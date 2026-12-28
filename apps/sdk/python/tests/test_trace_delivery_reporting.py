@@ -19,6 +19,7 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
 )
 
 import amund
+from amund._internal import diagnostics
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -56,7 +57,10 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def server() -> Iterator[_Server]:
+def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Server]:
+    # Keep the diagnostics sender from draining the counters under test.
+    monkeypatch.setattr(diagnostics, "_get_sender", lambda: None)
+    diagnostics._counters.clear()
     srv = _Server(("127.0.0.1", 0), _Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield srv
@@ -179,7 +183,7 @@ def test_slow_answer_is_waited_for(server: _Server) -> None:
     assert (stats["spans_sent"], stats["spans_dropped"]) == (2, 0)
 
 
-def test_no_answer_is_not_reported_as_unreachable(
+def test_no_answer_is_unconfirmed_not_dropped(
     server: _Server,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -191,10 +195,25 @@ def test_no_answer_is_not_reported_as_unreachable(
     _run()
     assert amund.flush() is False
     stats = amund.delivery_stats()
-    assert stats["spans_dropped"] == 2
+    assert server.spans == 2  # the server did get them
+    assert stats["spans_dropped"] == 0
+    assert stats["spans_unconfirmed"] == 2
     assert stats["last_export_error"] == "timed out (may have been received)"
+    assert dict(diagnostics._counters) == {("unconfirmed", "span"): 2}
     assert "may have been received" in caplog.text
+    assert "dropped" not in caplog.text
     assert "could not reach" not in caplog.text
+
+
+def test_refused_connection_is_still_a_drop(server: _Server) -> None:
+    _init(server)
+    server.shutdown()
+    server.server_close()
+    _run()
+    assert amund.flush() is False
+    stats = amund.delivery_stats()
+    assert (stats["spans_dropped"], stats["spans_unconfirmed"]) == (2, 0)
+    assert ("unconfirmed", "span") not in diagnostics._counters
 
 
 def test_exit_does_not_wait_for_a_slow_answer(
@@ -207,3 +226,4 @@ def test_exit_does_not_wait_for_a_slow_answer(
     started = time.monotonic()
     amund.shutdown()
     assert time.monotonic() - started < 3
+    assert dict(diagnostics._counters).get(("send_failed", "span")) is None

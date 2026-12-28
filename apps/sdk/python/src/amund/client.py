@@ -358,12 +358,13 @@ class _Client:
         A drop that happened before the call is in ``delivery_stats()`` only.
         """
         # The OTel force_flush() reports that it finished, not that the server
-        # accepted the spans, so compare the drop counter as well.
-        drops_before = self._transport.delivery_stats()["spans_dropped"]
+        # accepted the spans, so compare what was dropped or never confirmed.
+        undelivered_before = self._transport.undelivered()
         t_ok = self._transport.flush(timeout_seconds=timeout_seconds)
         o_ok = self._otel_engine.flush(timeout_seconds=timeout_seconds)
-        drops_after = self._transport.delivery_stats()["spans_dropped"]
-        return bool(t_ok and o_ok and drops_after == drops_before)
+        return bool(
+            t_ok and o_ok and self._transport.undelivered() == undelivered_before
+        )
 
     def shutdown(self) -> None:
         """Flush and stop the background transport thread + OTel provider."""

@@ -983,8 +983,8 @@ def flush(timeout_seconds: float = 30.0) -> bool:
     """Block until queued events and in-flight batches finish exporting.
 
     Returns True when uninitialized or when all queued batches were delivered
-    within ``timeout_seconds``; returns False if any batch dropped or timed out
-    (amund-agile#615).
+    within ``timeout_seconds``; returns False if any batch was dropped, was not
+    confirmed by the server, or was still being sent (amund-agile#615).
     """
     return bool(_flush_inner(timeout_seconds=timeout_seconds))
 
@@ -995,6 +995,7 @@ def _delivery_stats_inner() -> dict[str, Any]:
         return {
             "spans_sent": 0,
             "spans_dropped": 0,
+            "spans_unconfirmed": 0,
             "in_flight": 0,
             "queued": 0,
             "last_export_error": None,
@@ -1015,6 +1016,7 @@ def delivery_stats() -> dict[str, Any]:
         return {
             "spans_sent": 0,
             "spans_dropped": 0,
+            "spans_unconfirmed": 0,
             "in_flight": 0,
             "queued": 0,
             "last_export_error": None,

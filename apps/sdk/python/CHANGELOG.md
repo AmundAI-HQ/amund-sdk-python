@@ -13,6 +13,10 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ### Fixed
 
+- **A slow answer is no longer reported as lost data.** When Amund received your data but took more than 10 seconds to
+  answer, the SDK counted it as dropped, and the app said spans had failed to send. It is now counted as not confirmed,
+  in the new `spans_unconfirmed` field of `delivery_stats()`, and no longer in `spans_dropped`. `flush()` still returns `False`,
+  because delivery was not confirmed. A connection that fails, a rejected key and a full queue still count as dropped.
 - **Order numbers in record keys are no longer mistaken for phone or card numbers.** Redaction took most 10-digit numbers
   for US phone numbers and about 1 in 10 numbers of 13 to 19 digits for cards, so different orders reached Amund as the
   same `[REDACTED:phone]` or `[REDACTED:credit_card]` and results could not be matched to runs. In a record key, a plain
