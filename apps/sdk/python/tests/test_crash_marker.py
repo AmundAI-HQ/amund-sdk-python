@@ -15,8 +15,9 @@ import pytest
 
 import amund
 from amund import tracing
+from amund._internal.redaction import RedactionConfig, redact_event
 from amund.adapters import claude_agent_sdk
-from amund.otel_provider import _span_dict_to_otel_attributes
+from amund.otel_provider import _redact_attr, _span_dict_to_otel_attributes
 
 pytestmark = pytest.mark.req("OVE-31")
 
@@ -340,3 +341,17 @@ def test_google_genai_call_that_raises_is_a_crash(is_async):
     with pytest.raises(Boom):
         asyncio.run(call(None)) if is_async else call(None)
     assert sent() == CRASH
+
+
+# --- redaction ---------------------------------------------------------------
+
+
+def test_a_customer_pattern_never_rewrites_the_marker():
+    """A rewritten marker is refused by the API, and the whole batch with it."""
+    config = RedactionConfig.build(extra_patterns=[r"\b[a-z0-9]{8,}\b"])
+    assert _redact_attr("amund.success_source", "exception", config) == "exception"
+    event = {"traces": [{"trace": {"success": False, "success_source": "exception"}}]}
+    assert redact_event(event, config)["traces"][0]["trace"] == {
+        "success": False,
+        "success_source": "exception",
+    }

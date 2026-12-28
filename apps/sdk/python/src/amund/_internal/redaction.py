@@ -600,6 +600,9 @@ def redact_event(event: Any, config: RedactionConfig) -> Any:
     entries = event.get("traces") if isinstance(event, dict) else None
     for i, entry in enumerate(entries if isinstance(entries, list) else ()):
         trace = entry.get("trace") if isinstance(entry, dict) else None
+        if isinstance(trace, dict) and "success_source" in trace:
+            # A fixed word the API checks; a rewritten one makes it refuse the batch.
+            redacted["traces"][i]["trace"]["success_source"] = trace["success_source"]
         keys = trace.get("record_keys") if isinstance(trace, dict) else None
         if isinstance(keys, dict):
             redacted["traces"][i]["trace"]["record_keys"] = {

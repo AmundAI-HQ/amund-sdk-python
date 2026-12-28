@@ -302,6 +302,9 @@ _MAX_RECORD_KEY_WARNINGS = 20
 
 def _redact_attr(key: str, value: Any, config: RedactionConfig) -> Any:
     """Redact one span attribute. Record keys keep a plain 10-digit number."""
+    # A fixed word the API checks; a rewritten one makes it refuse the whole export.
+    if key == "amund.success_source":
+        return value
     if not (key.startswith(_RECORD_KEY_ATTR_PREFIX) and isinstance(value, str)):
         return _redact_attr_value(value, _attr_config(key, config))
     redacted = redact_record_key(value, _attr_config(key, config))
