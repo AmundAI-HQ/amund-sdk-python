@@ -622,9 +622,45 @@ def warn_record_key_redacted(key_type: str) -> None:
 def redact_attr_text(value: str, config: RedactionConfig) -> str:
     """Redact text that may be JSON, keeping JSON readable."""
     redacted = _redact_text(value, config)
-    if redacted != value and value[:1] in ("{", "["):
-        return quote_markers(redacted)
-    return redacted
+    if redacted == value or value[:1] not in ("{", "["):
+        return redacted
+    redacted = quote_markers(redacted)
+    if _is_json(redacted) or not _is_json(value):
+        return redacted
+    # A match took part of an escape: in ``\na@b.com`` the email pattern takes the "n".
+    # Redact those strings unescaped, then the whole text again, so nothing is missed.
+    again = quote_markers(_redact_text(_redact_escaped(value, config), config))
+    if not _is_json(again):
+        again = quote_markers(_BROKEN_ESCAPE.sub(r"\1", again))
+    return again if _is_json(again) else redacted
+
+
+_ESCAPED_STRING = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"')
+_SHORT_ESCAPE = re.compile(r"\\[^u]")
+#: The start of an escape whose end a marker replaced, after any whole ``\\`` pairs.
+_BROKEN_ESCAPE = re.compile(
+    r"(?<!\\)((?:\\\\)*)\\(?:u[0-9a-fA-F]{0,3})?(?=\[REDACTED:)"
+)
+
+
+def _redact_escaped(text: str, config: RedactionConfig) -> str:
+    """Redact each JSON string that has an escape such as ``\\n``, without its escapes.
+
+    Not one with only ``\\u00e9`` escapes: the text patterns remove more there, because
+    no word starts right after an accented letter.
+    """
+    keep_ascii = text.isascii()
+
+    def one(match: re.Match[str]) -> str:
+        if not _SHORT_ESCAPE.search(match[0]):
+            return match[0]
+        plain = json.loads(match[0])
+        redacted = config.redact_string(plain)
+        if redacted == plain:
+            return match[0]
+        return json.dumps(redacted, ensure_ascii=keep_ascii)
+
+    return _ESCAPED_STRING.sub(one, text)
 
 
 def _redact_text(value: str, config: RedactionConfig) -> str:
