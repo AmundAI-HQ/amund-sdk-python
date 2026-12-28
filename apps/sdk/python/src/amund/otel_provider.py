@@ -1209,6 +1209,8 @@ def _span_dict_to_otel_attributes(
         success = trace_dict.get("success")
         if success is not None:
             attrs["amund.outcome.success"] = bool(success)
+        if trace_dict.get("success_source") is not None:
+            attrs["amund.success_source"] = str(trace_dict["success_source"])
         outcome = trace_dict.get("outcome")
         if outcome is not None:
             attrs["amund.outcome.label"] = str(outcome)

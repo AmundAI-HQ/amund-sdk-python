@@ -674,8 +674,14 @@ def _build_trace_dict(
     root_span: SpanData,
     success: bool | None = None,
     outcome: str | None = None,
+    crashed: bool = False,
 ) -> dict[str, Any]:
-    """Build the wire-format trace payload."""
+    """Build the wire-format trace payload.
+
+    ``crashed`` says that the SDK set ``success=False`` itself because of an
+    exception. It is sent beside the value, so the server can tell a crash from
+    a failure the developer declared.
+    """
     trace_fields: dict[str, Any] = {
         "trace_id": state.trace_id,
         # Server-side `TracePayloadIn` (apps/api/apps/traces/schemas.py)
@@ -694,6 +700,8 @@ def _build_trace_dict(
         trace_fields["error_message"] = root_span.error_message
     if success is not None:
         trace_fields["success"] = success
+        if crashed and success is False:
+            trace_fields["success_source"] = "exception"
     if outcome is not None:
         trace_fields["outcome"] = outcome
     if getattr(state, "thread_id", None) is not None:
@@ -1176,10 +1184,15 @@ def trace_agent(name_or_func=None):
                     # a raise is a fact (success=False), and a clean return
                     # is not proof of success, so it sends nothing.
                     success = state.success
-                    if success is None and exc_val is not None:
+                    crashed = success is None and exc_val is not None
+                    if crashed:
                         success = False
                     entry = _build_trace_dict(
-                        state, root_span, success=success, outcome=state.outcome
+                        state,
+                        root_span,
+                        success=success,
+                        outcome=state.outcome,
+                        crashed=crashed,
                     )
                     _finish_trace(entry)
                 except Exception as exc:  # noqa: BLE001
@@ -1274,6 +1287,8 @@ class TracedRun:
             else None
         )
         self._success: bool | None = None
+        # True when the SDK, not the developer, set ``_success`` to False.
+        self._crashed = False
         self._outcome: str | None = None
         self._error: str | None = None
         self._state: _TraceState | None = None
@@ -1296,6 +1311,7 @@ class TracedRun:
     def set_outcome(self, success: bool, outcome: str | None = None) -> None:
         """Signal success/failure and optional outcome label."""
         self._success = success
+        self._crashed = False
         self._outcome = outcome
 
     def set_input(self, data: Any) -> None:
@@ -1321,6 +1337,19 @@ class TracedRun:
         """Signal a failure with a custom error message."""
         self._error = message
         self._success = False
+        self._crashed = False
+
+    def _set_crash(self, message: str) -> None:
+        """An adapter saw the framework raise: fail the run as a crash.
+
+        Same result as :meth:`set_error`, except that the failure is not
+        reported as the developer's word unless they declared one.
+        """
+        declared = self._success is False or (
+            self._state is not None and self._state.success is False
+        )
+        self.set_error(message)
+        self._crashed = not declared
 
     def _apply_attribution(self, state: _TraceState) -> None:
         """Seed ``record_keys`` / ``agent_version`` from the run() arguments.
@@ -1422,6 +1451,7 @@ class TracedRun:
                 # filter on success=False. Only a clean exit stays unlabelled.
                 if self._success is None and self._state.success is None:
                     self._success = False
+                    self._crashed = True
             elif self._error is not None:
                 _finalize_span(
                     self._root_span,
@@ -1449,6 +1479,7 @@ class TracedRun:
                 if self._success is not None
                 else self._state.success,
                 outcome=self._outcome or self._state.outcome,
+                crashed=self._crashed,
             )
             _finish_trace(entry)
         except Exception as exc:  # noqa: BLE001
