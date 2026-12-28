@@ -313,6 +313,9 @@ REASON_AUTH_REJECTED = "auth_rejected"
 REASON_ENDPOINT_REJECTED = "endpoint_rejected"
 #: A send failed and the batch was dropped without further attempts.
 REASON_SEND_FAILED = "send_failed"
+#: Sent, but no answer came in time. The server may well have saved it, so this
+#: is not a loss and the server keeps it out of its dropped total.
+REASON_UNCONFIRMED = "unconfirmed"
 # No breaker-open reason: the customer-telemetry transport has no circuit
 # breaker (it uses bounded retries -> REASON_RETRY_EXHAUSTED), and the breaker
 # that does exist — this module's own — may not report on itself (SDKDIAG-06).
@@ -347,14 +350,13 @@ def _drop_message(
     category: str,
     quantity: int,
     status: int | None,
-    timed_out: bool = False,
     message: str | None = None,
 ) -> str:
     """Local warning text for a drop. Wording matches the TypeScript SDK."""
-    if timed_out:
+    if reason == REASON_UNCONFIRMED:
         return (
             f"amund: no answer from the Amund API in time: {quantity} {category}(s) "
-            "counted as dropped, but they may have been received."
+            "not confirmed. They may have been received."
         )
     if reason == REASON_AUTH_REJECTED:
         # MHQ-1922: a rejected key must never read like a network fault.
@@ -389,10 +391,9 @@ def record_drop(
     quantity: int = 1,
     *,
     status: int | None = None,
-    timed_out: bool = False,
     message: str | None = None,
 ) -> None:
-    """Count telemetry we discarded. Never raises, never sends immediately.
+    """Count telemetry we discarded or could not confirm. Never raises, never sends.
 
     Aggregated in memory and flushed with the sender's normal cadence — one
     report per interval regardless of how many drops it covers. A period with
@@ -417,7 +418,7 @@ def record_drop(
         ):
             logger.warning(
                 "%s",
-                _drop_message(reason, category, quantity, status, timed_out, message),
+                _drop_message(reason, category, quantity, status, message),
             )
         # MHQ-1030: arm the sender so the count goes out on the normal 5s
         # cadence. Counters alone used to build nothing, so a process that lost

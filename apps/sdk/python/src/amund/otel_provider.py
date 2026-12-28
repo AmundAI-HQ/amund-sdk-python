@@ -449,7 +449,6 @@ class _StatusRecordingSession(requests.Session):
         state.refusal = None
         state.status = None
         state.retry_after = None
-        state.timed_out = False
         state.misdirected = None
         # amund-agile#661: a redirect would carry the spans to another host.
         kwargs["allow_redirects"] = False
@@ -461,7 +460,8 @@ class _StatusRecordingSession(requests.Session):
         try:
             response = super().request(method, url, *args, **kwargs)
         except requests.exceptions.ReadTimeout:
-            # Sent, but not answered: the server may well have saved it.
+            # Sent, but not answered: the server may well have saved it. Stays set
+            # if a retry then fails to connect, which says nothing about this send.
             state.timed_out = True
             raise
         state.status = getattr(response, "status_code", None)
@@ -636,30 +636,32 @@ class _DropReportingOTLPSpanExporter(OTLPSpanExporter):
                 break
 
         status = getattr(state, "status", None)
-        reason = _drop_reason(status, getattr(state, "attempts", 0))
-        timed_out = getattr(state, "timed_out", False)
+        unconfirmed = status is None and getattr(state, "timed_out", False)
         misdirected = getattr(state, "misdirected", None)
         if self._delivery is not None:
-            if misdirected:
-                error = misdirected
+            if unconfirmed:
+                self._delivery._record_delivery_unconfirmed(len(spans))
+            elif misdirected:
+                self._delivery._record_delivery_drop(len(spans), misdirected)
             elif status:
-                error = f"HTTP {status}"
-            elif timed_out:
-                error = "timed out (may have been received)"
+                self._delivery._record_delivery_drop(len(spans), f"HTTP {status}")
             else:
-                error = f"no response ({reason})"
-            self._delivery._record_delivery_drop(len(spans), error)
+                reason = _drop_reason(status, getattr(state, "attempts", 0))
+                self._delivery._record_delivery_drop(
+                    len(spans), f"no response ({reason})"
+                )
         if self._generation != _exporter_generation:
             return result  # abandoned by reset_for_testing()
         try:
             from amund._internal import diagnostics  # noqa: PLC0415
 
             diagnostics.record_drop(
-                reason,
+                diagnostics.REASON_UNCONFIRMED
+                if unconfirmed
+                else _drop_reason(status, getattr(state, "attempts", 0)),
                 "span",
                 len(spans),
                 status=status,
-                timed_out=timed_out,
                 message=misdirected or getattr(state, "refusal", None),
             )
         except Exception:  # noqa: BLE001 — counting must never break export

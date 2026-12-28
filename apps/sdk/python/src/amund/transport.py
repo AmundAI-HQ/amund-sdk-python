@@ -146,6 +146,8 @@ class BatchTransport:
         self._flush_cond = threading.Condition(self._stats_lock)
         self._spans_sent: int = 0
         self._spans_dropped: int = 0
+        # Sent, but not answered in time, so they may have been saved.
+        self._spans_unconfirmed: int = 0
         self._in_flight: int = 0
         self._last_export_error: str | None = None
         self._last_export_error_at: float | None = None
@@ -215,6 +217,17 @@ class BatchTransport:
             self._spans_dropped += count
             self._last_export_error = safe
             self._last_export_error_at = time.time()
+
+    def _record_delivery_unconfirmed(self, count: int) -> None:
+        with self._stats_lock:
+            self._spans_unconfirmed += count
+            self._last_export_error = "timed out (may have been received)"
+            self._last_export_error_at = time.time()
+
+    def undelivered(self) -> int:
+        """Dropped plus unconfirmed: what ``flush()`` cannot vouch for."""
+        with self._stats_lock:
+            return self._spans_dropped + self._spans_unconfirmed
 
     def track(self, event: dict[str, Any]) -> bool:
         """Enqueue an event. Non-blocking, <0.1ms. Returns False if dropped.
@@ -386,11 +399,18 @@ class BatchTransport:
             return
 
         refused = False
+        maybe_received = False
         for attempt in range(1, _MAX_SEND_ATTEMPTS + 1):
             if attempt > 1 and self._closed:
                 # Shutdown began while we were backing off — the first
                 # attempt already ran; don't fire more requests into a
                 # closing process.
+                if maybe_received and not refused:
+                    diagnostics.record_drop(
+                        diagnostics.REASON_UNCONFIRMED, drop_category, drop_count
+                    )
+                    self._record_delivery_unconfirmed(drop_count)
+                    return
                 diagnostics.record_drop(
                     diagnostics.REASON_QUOTA_REJECTED
                     if refused
@@ -412,7 +432,18 @@ class BatchTransport:
                 )
             except (httpx.HTTPError, ConnectionError, OSError) as exc:
                 # Transient network failure — retryable.
+                # A read timeout means the batch was sent. A later attempt that
+                # fails to connect says nothing about that one.
+                refused = False
+                if isinstance(exc, httpx.ReadTimeout):
+                    maybe_received = True
                 if attempt >= _MAX_SEND_ATTEMPTS or self._closed:
+                    if maybe_received:
+                        diagnostics.record_drop(
+                            diagnostics.REASON_UNCONFIRMED, drop_category, drop_count
+                        )
+                        self._record_delivery_unconfirmed(drop_count)
+                        return
                     diagnostics.record_drop(
                         diagnostics.REASON_SHUTDOWN_DROP
                         if self._closed
@@ -683,6 +714,7 @@ class BatchTransport:
             return {
                 "spans_sent": self._spans_sent,
                 "spans_dropped": self._spans_dropped,
+                "spans_unconfirmed": self._spans_unconfirmed,
                 "in_flight": self._in_flight + self._trace_spans_in_flight,
                 "queued": self._queue.size,
                 "last_export_error": self._last_export_error,
@@ -694,13 +726,13 @@ class BatchTransport:
         """Block until all events queued before this call finish exporting.
 
         Returns True iff every batch queued before the call was delivered within
-        ``timeout_seconds`` with no drops (amund-agile#615).
+        ``timeout_seconds`` and the server confirmed it (amund-agile#615).
         """
         self._ensure_own_thread()
         deadline = time.monotonic() + max(0.0, timeout_seconds)
         with self._stats_lock:
             target_seq = self._enqueued_seq
-            drops_before = self._spans_dropped
+            undelivered_before = self._spans_dropped + self._spans_unconfirmed
             while self._completed_seq < target_seq or self._in_flight > 0:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -712,7 +744,7 @@ class BatchTransport:
             return (
                 self._completed_seq >= target_seq
                 and self._in_flight == 0
-                and self._spans_dropped == drops_before
+                and self._spans_dropped + self._spans_unconfirmed == undelivered_before
             )
 
     def shutdown(self) -> None:
