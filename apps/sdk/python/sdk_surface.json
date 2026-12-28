@@ -1,0 +1,201 @@
+{
+  "sdk": "amund",
+  "version": "0.13.11",
+  "symbols": {
+    "run": {
+      "parameters": [
+        {
+          "name": "agent_name",
+          "kind": "positional_or_keyword",
+          "required": true
+        },
+        {
+          "name": "incoming_traceparent",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "source",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "thread_id",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "user_id",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "user_metadata",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "record_keys",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "process_id",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "agent_version",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "release",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "harness_hash",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "harness_version",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "harness_channels_changed",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "harness_channels_incomplete",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "harness_parent_hash",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "harness_run_role",
+          "kind": "positional_or_keyword",
+          "required": false
+        }
+      ]
+    },
+    "link_record": {
+      "parameters": [
+        {
+          "name": "key_type",
+          "kind": "positional_or_keyword",
+          "required": true
+        },
+        {
+          "name": "key_value",
+          "kind": "positional_or_keyword",
+          "required": true
+        }
+      ]
+    },
+    "set_outcome": {
+      "parameters": [
+        {
+          "name": "success",
+          "kind": "positional_or_keyword",
+          "required": true
+        },
+        {
+          "name": "outcome",
+          "kind": "positional_or_keyword",
+          "required": false
+        }
+      ]
+    },
+    "TracedRun.set_outcome": {
+      "parameters": [
+        {
+          "name": "success",
+          "kind": "positional_or_keyword",
+          "required": true
+        },
+        {
+          "name": "outcome",
+          "kind": "positional_or_keyword",
+          "required": false
+        }
+      ]
+    },
+    "record_outcome_by_key": {
+      "parameters": [
+        {
+          "name": "events",
+          "kind": "positional_or_keyword",
+          "required": false
+        },
+        {
+          "name": "key_type",
+          "kind": "keyword_only",
+          "required": false
+        },
+        {
+          "name": "key_value",
+          "kind": "keyword_only",
+          "required": false
+        },
+        {
+          "name": "success",
+          "kind": "keyword_only",
+          "required": false
+        },
+        {
+          "name": "outcome",
+          "kind": "keyword_only",
+          "required": false
+        },
+        {
+          "name": "occurred_at",
+          "kind": "keyword_only",
+          "required": false
+        },
+        {
+          "name": "event_id",
+          "kind": "keyword_only",
+          "required": false
+        },
+        {
+          "name": "state",
+          "kind": "keyword_only",
+          "required": false
+        },
+        {
+          "name": "source",
+          "kind": "keyword_only",
+          "required": false
+        },
+        {
+          "name": "dry_run",
+          "kind": "keyword_only",
+          "required": false
+        },
+        {
+          "name": "api_key",
+          "kind": "keyword_only",
+          "required": false
+        },
+        {
+          "name": "endpoint",
+          "kind": "keyword_only",
+          "required": false
+        },
+        {
+          "name": "timeout",
+          "kind": "keyword_only",
+          "required": false
+        }
+      ]
+    }
+  }
+}
