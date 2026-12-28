@@ -57,14 +57,12 @@ decision from ``ParentBased``.
 from __future__ import annotations
 
 import atexit
-import contextlib
 import hashlib
 import json
 import logging
 import os
 import threading
 import time
-from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -96,12 +94,12 @@ from amund._internal.answers import not_an_amund_answer
 from amund._internal.json_default import json_default
 from amund._internal.redaction import (
     DISABLED_CONFIG,
-    INDIA_PII_PATTERNS,
-    SECRET_CONTAINER_RE,
     RedactionConfig,
-    quote_markers,
+    id_config,
+    redact_attr_text,
     redact_for_cut,
     redact_record_key,
+    warn_record_key_redacted,
 )
 from amund._internal.run_state import RUN_ATTRIBUTES_KEY
 from amund._internal.span_ids import otel_span_id_for
@@ -222,41 +220,19 @@ _ID_ATTRS = (
 def _attr_config(key: str, config: RedactionConfig) -> RedactionConfig:
     """The patterns that apply to one span attribute."""
     if key in _ID_ATTRS or key.startswith("amund.record_key."):
-        return replace(
-            config, enabled_patterns=config.enabled_patterns - INDIA_PII_PATTERNS
-        )
+        return id_config(config)
     return config
 
 
 def _redact_attr_value(value: Any, config: RedactionConfig) -> Any:
     """Redact an OTel attribute value (scalar or homogeneous sequence)."""
     if isinstance(value, str):
-        redacted = _redact_text(value, config)
-        if redacted != value and value[:1] in ("{", "["):
-            return quote_markers(redacted)
-        return redacted
+        return redact_attr_text(value, config)
     if isinstance(value, (list, tuple)):
         return type(value)(
             config.redact_string(v) if isinstance(v, str) else v for v in value
         )
     return value
-
-
-def _redact_text(value: str, config: RedactionConfig) -> str:
-    if value[:1] in ("{", "[") and SECRET_CONTAINER_RE.search(value):
-        # A JSON payload: walk it, so everything under a key such as
-        # "credentials" goes. Matching that key in the text would replace
-        # only the opening brace and leave the contents behind.
-        with contextlib.suppress(ValueError, TypeError, RecursionError):
-            parsed = json.loads(value)
-            walked = config.redact_value(parsed)
-            if walked != parsed:
-                value = json.dumps(walked, ensure_ascii=value.isascii())
-            config = replace(
-                config,
-                enabled_patterns=config.enabled_patterns - {"secret_assignment"},
-            )
-    return config.redact_string(value)
 
 
 def _redact_status(span: Any, config: RedactionConfig) -> None:
@@ -296,8 +272,6 @@ def _redact_events(span: Any, config: RedactionConfig) -> None:
 
 
 _RECORD_KEY_ATTR_PREFIX = "amund.record_key."
-_warned_record_key_types: set[str] = set()
-_MAX_RECORD_KEY_WARNINGS = 20
 
 
 def _redact_attr(key: str, value: Any, config: RedactionConfig) -> Any:
@@ -309,24 +283,8 @@ def _redact_attr(key: str, value: Any, config: RedactionConfig) -> Any:
         return _redact_attr_value(value, _attr_config(key, config))
     redacted = redact_record_key(value, _attr_config(key, config))
     if redacted != value:
-        _warn_record_key_redacted(key[len(_RECORD_KEY_ATTR_PREFIX) :])
+        warn_record_key_redacted(key[len(_RECORD_KEY_ATTR_PREFIX) :])
     return redacted
-
-
-def _warn_record_key_redacted(key_type: str) -> None:
-    """Once per key type. Names the type, never the value."""
-    if (
-        key_type in _warned_record_key_types
-        or len(_warned_record_key_types) >= _MAX_RECORD_KEY_WARNINGS
-    ):
-        return
-    _warned_record_key_types.add(key_type)
-    logger.warning(
-        "amund: record key %r holds a value that redaction changed, so Amund can't use "
-        "it to link this run to its record. Use an ID that doesn't look like a card "
-        "or Social Security number, a formatted phone number, an email or a secret.",
-        key_type,
-    )
 
 
 class _RedactingSpanExporter(SpanExporter):
