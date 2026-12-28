@@ -20,6 +20,9 @@ because they are released in lockstep. Expect the numbers to diverge.
   removed only if it also has the prefix and length of a real card. Phone numbers written with `+`, spaces or punctuation
   are still removed, as are US Social Security numbers, emails, secrets and your own patterns. If one of those changes a
   record key, the SDK now warns once and names the key type.
+- **Prompts and user metadata stay readable when an email comes right after a line break or an accented letter.**
+  Redaction left broken JSON there, such as `"Hi\[REDACTED:email]"`, and Amund cannot read a payload like that. The same
+  values are removed as before.
 
 ### Security
 
