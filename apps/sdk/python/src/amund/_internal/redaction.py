@@ -25,10 +25,14 @@ redacted via ``RedactionConfig.redact_value``.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import re
 from dataclasses import dataclass, field, replace
 from typing import Any
+
+logger = logging.getLogger("amund")
 
 # ---------------------------------------------------------------------------
 # Canonical pattern catalogue
@@ -588,25 +592,111 @@ def redact_record_key(value: str, config: RedactionConfig) -> str:
     return redact_string(value, config, record_key=True)
 
 
+def id_config(config: RedactionConfig) -> RedactionConfig:
+    """The patterns for ID fields: an order number can look like an Aadhaar or a PAN."""
+    return replace(
+        config, enabled_patterns=config.enabled_patterns - INDIA_PII_PATTERNS
+    )
+
+
+_warned_record_key_types: set[str] = set()
+_MAX_RECORD_KEY_WARNINGS = 20
+
+
+def warn_record_key_redacted(key_type: str) -> None:
+    """Once per key type. Names the type, never the value."""
+    if (
+        key_type in _warned_record_key_types
+        or len(_warned_record_key_types) >= _MAX_RECORD_KEY_WARNINGS
+    ):
+        return
+    _warned_record_key_types.add(key_type)
+    logger.warning(
+        "amund: record key %r holds a value that redaction changed, so Amund can't use "
+        "it to link this run to its record. Use an ID that doesn't look like a card "
+        "or Social Security number, a formatted phone number, an email or a secret.",
+        key_type,
+    )
+
+
+def redact_attr_text(value: str, config: RedactionConfig) -> str:
+    """Redact text that may be JSON, keeping JSON readable."""
+    redacted = _redact_text(value, config)
+    if redacted != value and value[:1] in ("{", "["):
+        return quote_markers(redacted)
+    return redacted
+
+
+def _redact_text(value: str, config: RedactionConfig) -> str:
+    if value[:1] in ("{", "[") and SECRET_CONTAINER_RE.search(value):
+        # A JSON payload: walk it, so everything under a key such as
+        # "credentials" goes. Matching that key in the text would replace
+        # only the opening brace and leave the contents behind.
+        with contextlib.suppress(ValueError, TypeError, RecursionError):
+            parsed = json.loads(value)
+            walked = config.redact_value(parsed)
+            if walked != parsed:
+                value = json.dumps(walked, ensure_ascii=value.isascii())
+            config = replace(
+                config,
+                enabled_patterns=config.enabled_patterns - {"secret_assignment"},
+            )
+    return config.redact_string(value)
+
+
 def redact_event(event: Any, config: RedactionConfig) -> Any:
-    """Redact one JSON transport event, with the record key rules for record keys."""
+    """Redact one JSON transport event. ID fields follow the OTLP exporter's rules."""
     redacted = config.redact_value(event)
     if not (config.enabled_patterns or config.extra_patterns):
         return redacted
-    # Same patterns as the OTLP exporter uses for record keys.
-    key_config = replace(
-        config, enabled_patterns=config.enabled_patterns - INDIA_PII_PATTERNS
-    )
     entries = event.get("traces") if isinstance(event, dict) else None
     for i, entry in enumerate(entries if isinstance(entries, list) else ()):
         trace = entry.get("trace") if isinstance(entry, dict) else None
-        keys = trace.get("record_keys") if isinstance(trace, dict) else None
-        if isinstance(keys, dict):
-            redacted["traces"][i]["trace"]["record_keys"] = {
-                k: redact_record_key(v, key_config) if isinstance(v, str) else v
-                for k, v in keys.items()
-            }
+        if isinstance(trace, dict):
+            redacted["traces"][i]["trace"].update(
+                _redact_trace_ids(trace, id_config(config))
+            )
     return redacted
+
+
+def _redact_trace_ids(trace: dict[str, Any], config: RedactionConfig) -> dict[str, Any]:
+    """The ID fields of one trace, redacted from the values the caller set."""
+    out: dict[str, Any] = {}
+    for name in ("user_id", "thread_id", "process_id"):
+        value = trace.get(name)
+        if value is not None:
+            text = str(value)  # a caller can pass a number
+            changed = redact_attr_text(text, config)
+            out[name] = value if changed == text else changed
+    metadata = trace.get("user_metadata")
+    if metadata and isinstance(metadata, dict):
+        out["user_metadata"] = _redact_user_metadata(metadata, config)
+    keys = trace.get("record_keys")
+    if isinstance(keys, dict):
+        out["record_keys"] = {
+            k: redact_record_key(v, config) if isinstance(v, str) else v
+            for k, v in keys.items()
+        }
+        for k, v in keys.items():
+            if out["record_keys"][k] != v:
+                warn_record_key_redacted(k)
+    return out
+
+
+def _redact_user_metadata(
+    metadata: dict[Any, Any], config: RedactionConfig
+) -> dict[Any, Any]:
+    """As JSON text, like the exporter, so names are redacted as well as values."""
+    with contextlib.suppress(ValueError, TypeError, RecursionError):
+        text = json.dumps(metadata, default=str, ensure_ascii=False)
+        redacted = redact_attr_text(text, config)
+        if redacted == text:
+            return metadata
+        parsed = json.loads(redacted)
+        if isinstance(parsed, dict):
+            return parsed
+    # Redaction removed part of the JSON syntax, such as the "n" of a line break.
+    return {config.redact_value(k): v for k, v in config.redact_value(metadata).items()}
 
 
 def redact_string(s: str, config: RedactionConfig, *, record_key: bool = False) -> str:

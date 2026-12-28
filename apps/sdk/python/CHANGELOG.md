@@ -21,6 +21,13 @@ because they are released in lockstep. Expect the numbers to diverge.
   are still removed, as are US Social Security numbers, emails, secrets and your own patterns. If one of those changes a
   record key, the SDK now warns once and names the key type.
 
+### Security
+
+- **IDs in runs sent as JSON are redacted by the same rules as other runs.** This affects only processes that set
+  `AMUND_LEGACY_TRANSPORT=1`. Personal data in `user_metadata` names is removed, not only in the values. IDs passed as
+  numbers are checked too. Values that look like an Aadhaar number or a PAN are now kept in these ID fields and in
+  `user_metadata`, because order numbers can look the same.
+
 ## [0.13.11] — 2026-12-26
 
 ### Security
