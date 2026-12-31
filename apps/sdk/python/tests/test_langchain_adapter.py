@@ -744,3 +744,38 @@ def test_tool_message_media_is_stubbed():
     out = _record_tool(msg)["output_data"]
     assert isinstance(out["output"], list)
     assert b64 not in json.dumps(out)
+
+
+def test_real_chat_model_call_is_broken_down_by_source():
+    """A plain LangChain chat call says how much of the prompt each source used."""
+    pytest.importorskip("langchain_core")
+    from langchain_core.language_models.fake_chat_models import FakeListChatModel
+    from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+
+    handler = AmundCallbackHandler("rag-bot")
+    messages = [
+        SystemMessage("You answer questions about flowers."),
+        HumanMessage("What is a rose?"),
+        AIMessage("A flowering plant."),
+        HumanMessage("What colour is it?"),
+    ]
+    with tracing.run("rag-bot"):
+        FakeListChatModel(responses=["Red."]).invoke(
+            messages, config={"callbacks": [handler]}
+        )
+
+    trace = tracing._get_last_trace()
+    assert trace is not None
+    (llm,) = [s for s in trace["spans"] if s["type"] == "llm"]
+    assert [s["source"] for s in llm["context_segments"]] == [
+        "system_prompt",
+        "chat_history",
+        "chat_history",
+        "current_input",
+    ]
+    assert [m["role"] for m in llm["input_data"]["messages"]] == [
+        "system",
+        "human",
+        "ai",
+        "human",
+    ]

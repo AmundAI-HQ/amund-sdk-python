@@ -13,6 +13,10 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ### Fixed
 
+- **Plain LangChain chat calls are now broken down by source.** `AmundCallbackHandler` sent the whole prompt as one piece
+  of text, so the Context page showed 0% attributed and could not say how much the system prompt, chat history or tool
+  definitions used. Chat calls now send that breakdown, as LangGraph already did. Their recorded input is a list of
+  messages (`{"messages": [...]}`) instead of one joined string (`{"prompts": [...]}`).
 - **Order numbers in record keys are no longer mistaken for phone or card numbers.** Redaction took most 10-digit numbers
   for US phone numbers and about 1 in 10 numbers of 13 to 19 digits for cards, so different orders reached Amund as the
   same `[REDACTED:phone]` or `[REDACTED:credit_card]` and results could not be matched to runs. In a record key, a plain
