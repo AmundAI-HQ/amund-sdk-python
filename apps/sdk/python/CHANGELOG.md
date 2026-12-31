@@ -11,6 +11,8 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+## [0.13.12] — 2026-12-31
+
 ### Fixed
 
 - **Plain LangChain chat calls are now broken down by source.** `AmundCallbackHandler` sent the whole prompt as one piece
