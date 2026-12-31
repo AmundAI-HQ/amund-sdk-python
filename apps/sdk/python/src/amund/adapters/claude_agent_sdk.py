@@ -58,7 +58,7 @@ from amund._internal.active_framework import (
 )
 from amund._internal.errors import absorb_errors
 from amund._internal.redaction import redact_for_cut
-from amund.pricing import calculate_cost
+from amund.adapters._claude_result_usage import ResultUsage, read_usage, set_counts
 from amund.spans import SpanData, SpanType
 from amund.tracing import (
     TracedRun,
@@ -604,7 +604,8 @@ def _is_thinking_only(content_blocks: Any) -> bool:
     extended thinking is enabled: one with ThinkingBlock (internal reasoning)
     and one with TextBlock/ToolUseBlock (the actual response). Both carry
     identical usage data, so emitting a span for the thinking-only message
-    would double-count tokens and cost.
+    would double-count tokens and cost. Only used when messages carry no
+    ``message_id`` (see ``_LlmSteps``).
     """
     if not content_blocks:
         return False
@@ -633,9 +634,18 @@ def _extract_content_text(content_blocks: Any) -> str | None:
     return "\n".join(parts) if parts else None
 
 
+def _fill_llm_span(span: SpanData, usage: Any, content_blocks: Any) -> None:
+    """Set tokens, cost and output from the latest message of one response."""
+    counts = read_usage(usage)
+    if counts is not None:
+        set_counts(span, counts)
+    output_text = _extract_content_text(content_blocks)
+    span.output_data = {"content": output_text} if output_text else None
+
+
 def _emit_llm_span_from_assistant_msg(
     msg: Any, start_mono: float, started_at_iso: str | None = None
-) -> None:
+) -> SpanData | None:
     """Emit an AV ``llm`` span from a claude-agent-sdk ``AssistantMessage``.
 
     Called inline inside the wrapped ``receive_response()`` generator, where
@@ -644,65 +654,111 @@ def _emit_llm_span_from_assistant_msg(
     """
     state = get_active_trace()
     if state is None:
-        return
+        return None
     try:
-        usage = getattr(msg, "usage", None) or {}
-        model = getattr(msg, "model", None) or ""
-
-        input_tokens = usage.get("input_tokens", 0) or 0
-        output_tokens = usage.get("output_tokens", 0) or 0
-        cache_read = usage.get("cache_read_input_tokens", 0) or 0
-        cache_write = usage.get("cache_creation_input_tokens", 0) or 0
-
-        total_input = input_tokens + cache_read + cache_write
-        total_tokens = total_input + output_tokens
-
-        cost: float | None = None
-        if model:
-            cost = calculate_cost(
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                model=model,
-                cached_input_tokens=cache_read,
-                cache_write_tokens=cache_write,
-            )
-
         # Capture prompt (set by the query() wrapper) and output content blocks.
         prompt_text = _pending_prompt.get()
-        output_text = _extract_content_text(getattr(msg, "content", None))
-
-        input_data = (
-            {"messages": [{"role": "user", "content": prompt_text}]}
-            if prompt_text
-            else None
-        )
-        output_data = {"content": output_text} if output_text else None
-
         span = SpanData(
             trace_id=state.trace_id,
             type=SpanType.LLM,
             name="claude-agent-sdk.messages.create",
             parent_span_id=_subagent_parent_span_id(msg)
             or (state.span_stack[-1].span_id if state.span_stack else None),
-            model=model or None,
-            input_tokens=total_input if total_input else None,
-            output_tokens=output_tokens if output_tokens else None,
-            total_tokens=total_tokens if total_tokens else None,
-            # MHQ-1236: 0 when usage was reported without cache activity.
-            cached_input_tokens=cache_read if usage else None,
-            cache_write_tokens=cache_write if usage else None,
-            cost_usd=round(cost, 6) if cost is not None else None,
-            input_data=input_data,
-            output_data=output_data,
+            model=getattr(msg, "model", None) or None,
+            input_data=(
+                {"messages": [{"role": "user", "content": prompt_text}]}
+                if prompt_text
+                else None
+            ),
         )
+        _fill_llm_span(span, getattr(msg, "usage", None), getattr(msg, "content", None))
         if started_at_iso:
             span.started_at = started_at_iso
         _finalize_span(span, start_mono)
         state.completed_spans.append(span)
+        return span
     except Exception as exc:  # noqa: BLE001
         logger.debug(
             "amund: claude_agent_sdk llm span recording swallowed error: %s", exc
         )
+        return None
+
+
+class _LlmSteps:
+    """One ``llm`` span per API response, corrected by each ResultMessage.
+
+    The CLI sends one AssistantMessage per content block (thinking, text, tool call),
+    each repeating the response's ``message_id`` and usage. Other messages, such as a
+    parallel sub-agent's, can arrive between them.
+    """
+
+    def __init__(self, usage: ResultUsage) -> None:
+        self._usage = usage
+        # message_id -> (span, content blocks so far, start), until a result covers it.
+        self._by_id: dict[str, tuple[SpanData, list[Any], float]] = {}
+
+    def add(self, msg: Any, start_mono: float, started_at_iso: str) -> None:
+        content = getattr(msg, "content", None)
+        message_id = getattr(msg, "message_id", None)
+        known = self._by_id.get(message_id) if message_id else None
+        if known is not None:
+            span, blocks, first_start = known
+            try:
+                blocks.extend(content or [])
+                _fill_llm_span(span, getattr(msg, "usage", None), blocks)
+                _finalize_span(span, first_start)
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("amund: claude_agent_sdk llm span update failed: %s", exc)
+            return
+        # Older SDKs send no id; there a thinking-only message is the only repeat we
+        # can recognise.
+        if not message_id and _is_thinking_only(content):
+            return
+        new = _emit_llm_span_from_assistant_msg(msg, start_mono, started_at_iso)
+        if new is None:
+            return
+        self._usage.record(new, bool(getattr(msg, "parent_tool_use_id", None)))
+        if message_id:
+            self._by_id[message_id] = (new, list(content or []), start_mono)
+
+    def apply_result(self, msg: Any, state: Any) -> None:
+        if state is None:
+            return
+
+        def new_span(model: str) -> SpanData:
+            span = SpanData(
+                trace_id=state.trace_id,
+                type=SpanType.LLM,
+                name="claude-agent-sdk.messages.create",
+                parent_span_id=state.span_stack[-1].span_id
+                if state.span_stack
+                else None,
+                model=model,
+                metadata={"usage_source": "result_message"},
+            )
+            _finalize_span(span, time.monotonic())
+            state.completed_spans.append(span)
+            return span
+
+        try:
+            if self._usage.apply(msg, new_span):
+                self._by_id.clear()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("amund: claude_agent_sdk result usage swallowed: %s", exc)
+
+
+def _client_usage(client: Any) -> ResultUsage:
+    """The client's running totals. ``receive_response()`` ends at each result, but the
+    totals span the connection; ``connect()`` replaces ``_query`` and starts new ones.
+    """
+    connection = getattr(client, "_query", None)
+    kept = getattr(client, "_amund_usage", None)
+    if kept is not None and kept[0] is connection:
+        return kept[1]  # type: ignore[no-any-return]
+    usage = ResultUsage()
+    with contextlib.suppress(Exception):
+        client._amund_usage = (connection, usage)
+    return usage
 
 
 def _apply_tool_results_from_stream(content: Any) -> None:
@@ -807,6 +863,8 @@ _LIFECYCLE_MESSAGES = (
 def _apply_result_message(traced_run: TracedRun, msg: Any) -> None:
     """Stamp aggregate cost from a ResultMessage onto OUR trace.
 
+    The steps' own tokens and cost are settled by ``_LlmSteps.apply_result``.
+
     Only called for a trace this adapter opened. MHQ-1914: ``is_error`` is the CLI's
     exit status, not whether the task worked, so it is never written as a
     developer outcome (a guessed label stays wrong until a business record corrects
@@ -861,7 +919,12 @@ def _order_parents_first(state: Any) -> None:
 
 
 async def _consume_traced(
-    stream: Any, *, use_fallback: bool, call_start: float, call_start_iso: str
+    stream: Any,
+    *,
+    use_fallback: bool,
+    call_start: float,
+    call_start_iso: str,
+    usage: ResultUsage | None = None,
 ):
     """Yield every message from ``stream``, emitting spans as they pass.
 
@@ -877,6 +940,7 @@ async def _consume_traced(
     """
     set_active_framework("claude-agent-sdk")
     state = get_active_trace()
+    steps = _LlmSteps(usage or ResultUsage())
     # A trace we open is a trace we must close, set the outcome on, and stamp
     # the ResultMessage cost onto. A caller's trace gets none of that.
     traced_run: TracedRun | None = None
@@ -901,19 +965,20 @@ async def _consume_traced(
             current = get_active_trace() or state
 
             if msg_type == "AssistantMessage" and getattr(msg, "usage", None):
-                content = getattr(msg, "content", None)
-                if not _is_thinking_only(content):
-                    _emit_llm_span_from_assistant_msg(msg, call_start, call_start_iso)
-                    if use_fallback and current is not None:
-                        _emit_tool_spans_from_stream(
-                            content, current, _subagent_parent_span_id(msg)
-                        )
+                steps.add(msg, call_start, call_start_iso)
+                if use_fallback and current is not None:
+                    _emit_tool_spans_from_stream(
+                        getattr(msg, "content", None),
+                        current,
+                        _subagent_parent_span_id(msg),
+                    )
             elif msg_type == "UserMessage" and use_fallback:
                 _apply_tool_results_from_stream(getattr(msg, "content", None))
             elif msg_type in _LIFECYCLE_MESSAGES:
                 _handle_task_lifecycle_message(msg, msg_type, current)
             elif msg_type == "ResultMessage":
                 _handle_task_lifecycle_message(msg, msg_type, current)
+                steps.apply_result(msg, current)
                 if traced_run is not None:
                     _apply_result_message(traced_run, msg)
 
@@ -1010,6 +1075,7 @@ def _wrap_receive_response(original):
             use_fallback=not getattr(self_client, "_av_hooks_injected", False),
             call_start=call_start,
             call_start_iso=call_start_iso,
+            usage=_client_usage(self_client),
         ):
             yield msg
 
