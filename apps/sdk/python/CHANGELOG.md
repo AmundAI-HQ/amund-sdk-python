@@ -11,6 +11,18 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Claude Agent SDK runs show the real output tokens and cost.** The adapter read usage from assistant messages, which
+  carry a partial output count, so a run of 1,000 input and 500 output tokens showed 1 output token and almost no cost.
+  Tokens and cost now match Claude's `ResultMessage`, per model, including sub-agents and cache. Model calls that Claude
+  counts but does not stream, such as compaction, appear as one extra step per model. A query stopped before its result
+  keeps the partial counts.
+- **A Claude response that arrives as several messages is one step.** Text followed by a tool call was recorded as two
+  steps, each with the full input tokens.
+- **Claude Agent SDK steps that read from the prompt cache are no longer priced too low.** Cached tokens were taken out
+  of the input twice, so the uncached input was often priced at zero.
+
 ## [0.13.12] — 2026-12-31
 
 ### Fixed
