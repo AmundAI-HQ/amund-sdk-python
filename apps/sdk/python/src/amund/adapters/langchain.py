@@ -857,6 +857,50 @@ class AmundCallbackHandler(_LCBaseCallbackHandler):
         except Exception as exc:  # noqa: BLE001
             logger.debug("amund: AmundCallbackHandler.on_llm_start swallowed: %s", exc)
 
+    def on_chat_model_start(
+        self,
+        serialized: dict[str, Any] | None,
+        messages: list[Any],
+        *,
+        run_id: UUID,
+        parent_run_id: UUID | None = None,
+        invocation_params: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """Record a chat call's messages and how much of the prompt each source used.
+
+        Without this hook LangChain joins the messages into one string and calls
+        ``on_llm_start``, which hides the system prompt, history and tools.
+        """
+        # Not self.on_llm_start: LangGraphCallbackHandler overrides it and would
+        # treat this as a second start of the same run.
+        AmundCallbackHandler.on_llm_start(
+            self,
+            serialized,
+            [],
+            run_id=run_id,
+            parent_run_id=parent_run_id,
+            invocation_params=invocation_params,
+            **kwargs,
+        )
+        try:
+            traced = self._span_stack.get(str(run_id))
+            if traced is None or not traced._active or traced._span is None:
+                return
+            traced._span.input_data = {"messages": _summarize_messages(messages)}
+            from amund.context.decomposer import decompose_openai_messages
+
+            tools = (
+                invocation_params.get("tools")
+                if isinstance(invocation_params, dict)
+                else None
+            )
+            segments = decompose_openai_messages(_flatten_messages(messages), tools)
+            if segments:
+                traced._span.context_segments = segments
+        except Exception as exc:  # noqa: BLE001 — never break customer code
+            logger.debug("amund: on_chat_model_start swallowed: %s", exc)
+
     def on_llm_end(
         self,
         response: Any,
@@ -1187,3 +1231,41 @@ def _report(exc: BaseException, fingerprint: str) -> None:
         diagnostics.report(exc, fingerprint=fingerprint)
     except Exception:  # noqa: BLE001 — reporting must never break the swallow
         pass
+
+
+def _flatten_messages(messages: Any) -> list[Any]:
+    """Flatten the nested list structure LangChain passes to on_chat_model_start.
+
+    LangChain passes ``[[BaseMessage, ...]]`` — a list of message batches.
+    The decomposer expects a flat list of message objects.
+    """
+    flat: list[Any] = []
+    if isinstance(messages, (list, tuple)):
+        for item in messages:
+            if isinstance(item, (list, tuple)):
+                flat.extend(item)
+            else:
+                flat.append(item)
+    else:
+        flat = [messages]
+    return flat
+
+
+def _summarize_messages(messages: Any) -> list[dict[str, Any]]:
+    """Build a JSON-safe preview of LangChain chat-message lists.
+
+    LangChain typically passes `[[BaseMessage, ...]]` (a list-per-input).
+    We flatten and capture role + content text only — adapters never persist
+    arbitrary raw objects on input_data because the queue serializer is
+    JSON-only.
+    """
+    summarized: list[dict[str, Any]] = []
+    for m in _flatten_messages(messages):
+        role = getattr(m, "type", None) or getattr(m, "role", None) or "message"
+        content = getattr(m, "content", None)
+        if isinstance(content, (list, dict)):
+            safe_content: Any = strip_inline_media(content)
+        else:
+            safe_content = "" if content is None else str(content)
+        summarized.append({"role": str(role), "content": safe_content})
+    return summarized

@@ -1186,53 +1186,15 @@ class LangGraphCallbackHandler(AmundCallbackHandler):
         invocation_params: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
-        # Open the LLM span via the parent's on_llm_start path so all the
-        # existing token/model extraction in on_llm_end keeps working.
+        super().on_chat_model_start(
+            serialized,
+            messages,
+            run_id=run_id,
+            parent_run_id=parent_run_id,
+            invocation_params=invocation_params,
+            **kwargs,
+        )
         try:
-            super().on_llm_start(
-                serialized=serialized or {},
-                prompts=[],  # parent uses prompts only for input_data
-                run_id=run_id,
-                parent_run_id=parent_run_id,
-                invocation_params=invocation_params,
-                **kwargs,
-            )
-        except Exception as exc:  # noqa: BLE001 — non-invasive guarantee
-            logger.debug("amund: on_chat_model_start.super swallowed: %s", exc)
-            return
-
-        # Replace the input_data with the actual messages payload (parent
-        # wrote prompts=[] above) and attach context_segments.
-        try:
-            traced = self._span_stack.get(str(run_id))
-            if traced is not None and traced._active and traced._span is not None:
-                traced._span.input_data = {"messages": _summarize_messages(messages)}
-                # Decompose the messages into context segments so the dashboard
-                # can show context composition without any extra customer config.
-                try:
-                    from amund.context.decomposer import decompose_openai_messages
-
-                    flat_msgs = _flatten_messages(messages)
-                    tools = None
-                    if isinstance(invocation_params, dict):
-                        tools = invocation_params.get("tools")
-                    decomposed = decompose_openai_messages(flat_msgs, tools)
-                    if decomposed:
-                        existing = list(traced._span.context_segments or [])
-                        # Renumber positions to come after any pre-existing
-                        # memory-vector segments that _attach_pending_segments
-                        # will add (they start at 0 from the retriever side).
-                        # Simple approach: append after; positions are
-                        # re-sequenced by the server on ingest.
-                        offset = len(existing)
-                        for seg in decomposed:
-                            seg["position"] = seg["position"] + offset
-                        traced._span.context_segments = existing + decomposed
-                except Exception as exc_inner:  # noqa: BLE001
-                    logger.debug(
-                        "amund: on_chat_model_start.decompose swallowed: %s",
-                        exc_inner,
-                    )
             self._attach_pending_segments(run_id)
             self._maybe_apply_remediation_to_llm_span(run_id)
         except Exception as exc:  # noqa: BLE001 — non-invasive guarantee
@@ -1424,56 +1386,6 @@ for _name in _RUN_FINISH_CALLBACKS:
         _wrap_run_finish(getattr(LangGraphCallbackHandler, _name)),
     )
 del _name
-
-
-def _flatten_messages(messages: Any) -> list[Any]:
-    """Flatten the nested list structure LangChain passes to on_chat_model_start.
-
-    LangChain passes ``[[BaseMessage, ...]]`` — a list of message batches.
-    The decomposer expects a flat list of message objects.
-    """
-    flat: list[Any] = []
-    if isinstance(messages, (list, tuple)):
-        for item in messages:
-            if isinstance(item, (list, tuple)):
-                flat.extend(item)
-            else:
-                flat.append(item)
-    else:
-        flat = [messages]
-    return flat
-
-
-def _summarize_messages(messages: Any) -> list[dict[str, Any]]:
-    """Build a JSON-safe preview of LangChain chat-message lists.
-
-    LangChain typically passes `[[BaseMessage, ...]]` (a list-per-input).
-    We flatten and capture role + content text only — adapters never persist
-    arbitrary raw objects on input_data because the queue serializer is
-    JSON-only.
-    """
-    flat: list[Any] = []
-    if isinstance(messages, (list, tuple)):
-        for item in messages:
-            if isinstance(item, (list, tuple)):
-                flat.extend(item)
-            else:
-                flat.append(item)
-    else:
-        flat = [messages]
-
-    from amund._internal.media import strip_inline_media
-
-    summarized: list[dict[str, Any]] = []
-    for m in flat:
-        role = getattr(m, "type", None) or getattr(m, "role", None) or "message"
-        content = getattr(m, "content", None)
-        if isinstance(content, (list, dict)):
-            safe_content: Any = strip_inline_media(content)
-        else:
-            safe_content = "" if content is None else str(content)
-        summarized.append({"role": str(role), "content": safe_content})
-    return summarized
 
 
 # ---------------------------------------------------------------------------
