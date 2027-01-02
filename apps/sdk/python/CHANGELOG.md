@@ -13,6 +13,11 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ### Fixed
 
+- **Importing `query` before `amund.init()` no longer loses your Claude Agent SDK calls.** With
+  `from claude_agent_sdk import query` above `amund.init()`, runs arrived with no model calls, tokens or cost, and no
+  warning. The import order no longer matters.
+- **Stopping a Claude Agent SDK `query()` early keeps its step.** If you left the loop before the last message, the step
+  could be recorded after the run had closed, and was lost.
 - **Claude Agent SDK runs show the real output tokens and cost.** The adapter read usage from assistant messages, which
   carry a partial output count, so a run of 1,000 input and 500 output tokens showed 1 output token and almost no cost.
   Tokens and cost now match Claude's `ResultMessage`, per model, including sub-agents and cache. Model calls that Claude
