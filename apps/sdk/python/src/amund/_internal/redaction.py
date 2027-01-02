@@ -692,6 +692,11 @@ def redact_event(event: Any, config: RedactionConfig) -> Any:
             redacted["traces"][i]["trace"].update(
                 _redact_trace_ids(trace, id_config(config))
             )
+            if "success_source" in trace:
+                # A fixed word the API checks; a rewritten one is refused.
+                redacted["traces"][i]["trace"]["success_source"] = trace[
+                    "success_source"
+                ]
     return redacted
 
 

@@ -524,7 +524,7 @@ class AmundCallbackHandler(_LCBaseCallbackHandler):
             and self._run_context is not None
         ):
             if error is not None:
-                self._run_context.set_error(str(error))
+                self._run_context._set_crash(str(error))
             self._run_context.__exit__(None, None, None)
             self._run_context = None
             self._auto_trace = False

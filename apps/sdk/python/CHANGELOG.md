@@ -11,6 +11,12 @@ because they are released in lockstep. Expect the numbers to diverge.
 
 ## [Unreleased]
 
+### Added
+
+- **A crash is told apart from a failure you declared.** When an exception ends a run and you set no outcome, the SDK
+  still records the run as failed, and now also says that the exception set it. If you call `set_outcome` or `set_error`
+  first, your value is kept and nothing is added. Success rates do not change.
+
 ### Fixed
 
 - **Importing `query` before `amund.init()` no longer loses your Claude Agent SDK calls.** With
