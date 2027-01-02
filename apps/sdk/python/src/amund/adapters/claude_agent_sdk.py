@@ -14,6 +14,8 @@ This adapter wraps:
    as (2) does AND emits LLM/tool spans off its own message stream, since it is
    a self-contained entry point that never reaches ``receive_response()``
    (MHQ-1053: it previously logged "adapter installed" and emitted nothing).
+   It is patched in place, so it does not matter whether the app imported it
+   before or after ``amund.init()``.
 4. ``ClaudeSDKClient.__init__`` and the module-level ``query()`` — injects
    PreToolUse/PostToolUse hook callbacks so every tool invocation emits a
    first-class ``tool`` span (A3 — fixes flat orchestration tree).
@@ -49,6 +51,7 @@ import contextlib
 import contextvars
 import logging
 import time
+import types
 from datetime import UTC, datetime
 from typing import Any
 
@@ -1024,16 +1027,63 @@ def _wrap_module_query(original):
         # Unlike the class-based path there is no separate query() call to time
         # against: the CLI is dispatched when this generator is first iterated,
         # so now IS the start of the first inference.
-        async for msg in _consume_traced(
-            original(*args, **kwargs),
-            use_fallback=not hooks_injected,
-            call_start=time.monotonic(),
-            call_start_iso=datetime.now(UTC).isoformat(),
-        ):
-            yield msg
+        # aclosing: a caller that stops early gets its step while the run is
+        # still open, not whenever the loop collects the inner generator.
+        async with contextlib.aclosing(
+            _consume_traced(
+                original(*args, **kwargs),
+                use_fallback=not hooks_injected,
+                call_start=time.monotonic(),
+                call_start_iso=datetime.now(UTC).isoformat(),
+            )
+        ) as stream:
+            async for msg in stream:
+                yield msg
 
     traced_module_query.__wrapped__ = original
     return traced_module_query
+
+
+async def _query_entry(*args, **kwargs):
+    """Body given to the real ``claude_agent_sdk.query`` by ``_patch_in_place``.
+
+    It runs with that module's globals, so it can only use what it imports.
+    """
+    from contextlib import aclosing
+
+    from amund.adapters.claude_agent_sdk import _traced_query
+
+    async with aclosing(_traced_query(*args, **kwargs)) as stream:
+        async for message in stream:
+            yield message
+
+
+# The traced query(), set while the adapter is installed.
+_traced_query: Any = None
+
+
+def _patch_in_place(func: Any) -> Any:
+    """Make ``func`` itself traced; return a copy that still runs the original.
+
+    Rebinding ``claude_agent_sdk.query`` misses every module that ran
+    ``from claude_agent_sdk import query`` before ``amund.init()``: it holds the
+    function, not the name, and its model calls were lost without a word.
+    Swapping the code reaches every reference, whenever it was taken.
+
+    Returns None when ``func`` is not a plain function, such as a test double.
+    """
+    global _traced_query
+    if not isinstance(func, types.FunctionType) or func.__closure__:
+        return None
+    original = types.FunctionType(
+        func.__code__, func.__globals__, func.__name__, func.__defaults__
+    )
+    original.__kwdefaults__ = func.__kwdefaults__
+    original.__annotations__ = func.__annotations__
+    _traced_query = _wrap_module_query(original)
+    func.__code__ = _query_entry.__code__
+    func.__wrapped__ = original  # keeps inspect.signature() the same
+    return original
 
 
 def _wrap_init(original):
@@ -1134,7 +1184,8 @@ def install() -> bool:
             _sdk_mod.query, "__wrapped__", None
         ):
             original_mq = _sdk_mod.query
-            _sdk_mod.query = _wrap_module_query(original_mq)
+            if _patch_in_place(original_mq) is None:
+                _sdk_mod.query = _wrap_module_query(original_mq)
             setattr(_sdk_mod, _ORIGINAL_MODULE_QUERY, original_mq)
     except Exception as exc:  # noqa: BLE001
         logger.debug("amund: could not wrap claude_agent_sdk.query: %s", exc)
@@ -1192,6 +1243,10 @@ def uninstall() -> None:
         original_mq = getattr(_sdk_mod, _ORIGINAL_MODULE_QUERY, None)
         if original_mq is not None:
             _sdk_mod.query = original_mq
+            inner = getattr(original_mq, "__wrapped__", None)
+            if inner is not None:
+                original_mq.__code__ = inner.__code__
+                del original_mq.__wrapped__
     except Exception:  # noqa: BLE001
         pass
 
